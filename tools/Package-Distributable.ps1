@@ -42,6 +42,7 @@ foreach ($p in @($supervisor, $radio, $bridge, $netd, $awdld, $libusb)) {
 }
 Need $python 'prepare build\python-embed (embeddable Python + cryptography) first'
 Need (Join-Path $airdrop 'receiver.py') 'upstream/winawdl is missing'
+Need (Join-Path $airdrop 'sender.py') 'restore the pinned WinAWDL AirDrop modules'
 $driverSource = Join-Path $root 'packaging\driver'
 & (Join-Path $PSScriptRoot 'Test-DriverPackage.ps1') -DriverDirectory $driverSource
 
@@ -82,6 +83,7 @@ if (Test-Path $pth) {
 }
 
 Copy-Item (Join-Path $airdrop '*.py') (Join-Path $stage 'backend\airdrop') -Force
+Copy-Item (Join-Path $PSScriptRoot 'airdrop_send.py') (Join-Path $stage 'backend\airdrop') -Force
 
 # Bluetooth beacon: keeps iPhone AWDL awake so the tray stays discoverable even
 # when the phone's share sheet is closed (MIT, upstream winawdl).

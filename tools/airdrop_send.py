@@ -18,8 +18,10 @@ An iPhone may still reject the self-signed certificate in that mode.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import http.client
 import ipaddress
+import json
 import logging
 import socket
 import sys
@@ -27,8 +29,8 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-AIRDROP = REPO / 'upstream' / 'winawdl' / 'airdrop'
-sys.path.insert(0, str(AIRDROP))
+if not Path(__file__).with_name('sender.py').is_file():
+    sys.path.insert(0, str(REPO / 'upstream' / 'winawdl' / 'airdrop'))
 
 import identity  # noqa: E402  (upstream modules live on the path above)
 import mdns  # noqa: E402
@@ -66,7 +68,7 @@ class ProxyBrowser:
             self.heard += 1
         return {address: (address, port)
                 for address, (_, port) in self.instances.devices(within=30).items()
-                if address and 1 <= port <= 65535}
+                if address and ipaddress.IPv6Address(address).is_link_local and 1 <= port <= 65535}
 
     def close(self):
         self.sock.close()
@@ -115,6 +117,9 @@ def parse_args(argv=None):
                       help='list mDNS endpoints without connecting to them')
     mode.add_argument('--probe', action='store_true',
                       help='test /Discover and report TLS errors; no file is sent')
+    mode.add_argument('--devices', action='store_true', help='list named receivers for the picker')
+    mode.add_argument('--transfer', action='store_true', help='send to the selected endpoint for the picker')
+    parser.add_argument('--local-address-file', type=Path, help='omit our own AWDL address')
     settings = parser.parse_args(argv)
     if settings.address and not (settings.port and 1 <= settings.port <= 65535):
         parser.error('--address requires --port in 1..65535 (use the receiver SRV port)')
@@ -127,9 +132,13 @@ def parse_args(argv=None):
         parser.error('--port requires --address')
     if settings.list and settings.address:
         parser.error('--list discovers endpoints; use --probe to test a known endpoint')
-    if settings.list or settings.probe:
+    if settings.devices and settings.address:
+        parser.error('--devices discovers endpoints')
+    if settings.transfer and not settings.address:
+        parser.error('--transfer requires --address and --port')
+    if settings.list or settings.probe or settings.devices:
         if settings.files or settings.to:
-            parser.error('--list and --probe do not accept files or --to')
+            parser.error('discovery and probe modes do not accept files or --to')
     elif not settings.files:
         parser.error('supply files to send, or use --list or --probe')
     return settings
@@ -163,6 +172,74 @@ def probe(address, port, context):
     return False
 
 
+def emit(event, **fields):
+    print(json.dumps(dict(event=event, **fields)), flush=True)
+
+
+def list_devices(settings, context):
+    endpoints = discover_endpoints(settings.mdns_port, settings.search)
+    if settings.local_address_file:
+        own = ipaddress.IPv6Address(settings.local_address_file.read_text(encoding='ascii').strip())
+        endpoints.pop(str(own), None)
+
+    def identify(endpoint):
+        address, port = endpoint
+        try:
+            info = sender.receiver_identity(address, port, None, context)
+        except sender.Unwilling as error:
+            logging.warning('[%s]:%d TLS certificate rejected: %s', address, port, error)
+            return 'tls'
+        except sender.Unreachable as error:
+            logging.info('[%s]:%d /Discover failed: %s', address, port, error)
+            return 'unreachable'
+        if info:
+            name, model = info
+            if isinstance(name, str) and name.strip():
+                emit('device', name=name, model=model if isinstance(model, str) else '',
+                     address=address, port=port)
+                return 'device'
+        return 'unnamed'
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(identify, sorted(endpoints.values())))
+    emit('scan', found=results.count('device'), tls=results.count('tls'), seen=len(endpoints))
+    return 0
+
+
+class PickerWatch(sender.Watch):
+    def __init__(self):
+        self.total = 0
+        self.percent = -1
+
+    def accepted(self, total):
+        self.total = total
+        emit('accepted')
+
+    def progress(self, done):
+        percent = min(100, done * 100 // max(self.total, 1))
+        if percent != self.percent:
+            self.percent = percent
+            emit('progress', percent=percent)
+
+    def uploaded(self):
+        emit('confirming')
+
+
+def transfer_selected(settings, context, files):
+    emit('asking')
+    try:
+        result = sender.deliver(settings.address, settings.port, None, context,
+                                settings.name, files, PickerWatch())
+    except TimeoutError as error:
+        logging.warning('transfer timed out: %s', error)
+        result = 'timeout'
+    except (OSError, http.client.HTTPException) as error:
+        logging.warning('transfer failed: %s', error)
+        result = 'tls' if sender.refuses_certificate(error) else 'connection'
+    emit('transfer', result=result)
+    return 0 if result == sender.SENT else 1
+
+
 def main(argv=None):
     settings = parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if settings.trace else logging.INFO,
@@ -185,6 +262,8 @@ def main(argv=None):
         context = sender.client_context(Path(settings.keys))
     except identity.IdentityError as error:
         raise SystemExit(str(error)) from None
+    if settings.devices:
+        return list_devices(settings, context)
     if settings.probe:
         if settings.address:
             return 0 if probe(settings.address, settings.port, context) else 1
@@ -192,6 +271,8 @@ def main(argv=None):
         return 0 if any(results) else 1
 
     files = sender.outgoing(settings.files)
+    if settings.transfer:
+        return transfer_selected(settings, context, files)
 
     if settings.address:
         # Direct path: discovery is skipped because the caller already knows the

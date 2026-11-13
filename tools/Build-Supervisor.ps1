@@ -13,6 +13,7 @@ param([switch]$Test)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $source = Join-Path $root 'src\supervisor\Program.cs'
+$sender = Join-Path $root 'src\supervisor\AirDropSend.cs'
 $outDir = Join-Path $root 'build\supervisor\Release'
 $out = Join-Path $outDir 'DropBridge.exe'
 $icon = Join-Path $root 'assets\dropbridge.ico'
@@ -48,7 +49,7 @@ $wpfArgument = @("/r:`"$wpf\PresentationCore.dll`"", "/r:`"$wpf\WindowsBase.dll`
                  "/r:`"$framework\System.Xaml.dll`"")
 
 & $csc /nologo /target:winexe /optimize+ "/out:$out" @iconArgument @resourceArgument @wpfArgument `
-    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll $source
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll /r:System.Web.Extensions.dll $source $sender
 if ($LASTEXITCODE -ne 0) { throw "csc failed with $LASTEXITCODE" }
 
 Write-Host ("supervisor: {0} ({1:N0} KB)" -f $out, ((Get-Item $out).Length / 1KB))
@@ -61,7 +62,7 @@ Copy-Item $out $legacy -Force
 if ($Test) {
     $testExe = Join-Path $outDir 'channel_sequence_test.exe'
     & $csc /nologo /target:exe /main:ChannelSequenceTest "/out:$testExe" @wpfArgument `
-        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll $source `
+        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll /r:System.Web.Extensions.dll $source $sender `
         (Join-Path $root 'src\supervisor\channel_sequence_test.cs')
     if ($LASTEXITCODE -ne 0) { throw "test compile failed: $LASTEXITCODE" }
     & $testExe
@@ -69,7 +70,7 @@ if ($Test) {
 
     $trayTest = Join-Path $outDir 'tray_icon_test.exe'
     & $csc /nologo /target:exe /main:TrayIconTest "/out:$trayTest" @resourceArgument @wpfArgument `
-        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll $source `
+        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll /r:System.Web.Extensions.dll $source $sender `
         (Join-Path $root 'src\supervisor\tray_icon_test.cs')
     if ($LASTEXITCODE -ne 0) { throw "tray icon test compile failed: $LASTEXITCODE" }
     & $trayTest
@@ -77,7 +78,7 @@ if ($Test) {
 
     $settingsTest = Join-Path $outDir 'settings_test.exe'
     & $csc /nologo /target:exe /main:SettingsTest "/out:$settingsTest" @wpfArgument `
-        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll $source `
+        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll /r:System.Web.Extensions.dll $source $sender `
         (Join-Path $root 'src\supervisor\settings_test.cs')
     if ($LASTEXITCODE -ne 0) { throw "settings test compile failed: $LASTEXITCODE" }
     & $settingsTest

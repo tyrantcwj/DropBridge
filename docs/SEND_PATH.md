@@ -1,5 +1,7 @@
 # PC → iPhone 发送诊断
 
+便携包已接入 Windows 发送窗口。在托盘启用文件右键菜单后，从单个文件的「通过 AirDrop 发送…」打开窗口。选中设备后才会发出接收请求。历史 TLS 问题仍需按下文在真机复测。
+
 **2026-11-13 复核：DropBridge 发送仍未跑通，可以继续做兼容性实验。** 旧测试已通过 BLE 唤醒、mDNS SRV 发现和出站 TCP，在 TLS 阶段收到证书类告警。旧工具把多种告警都归为 `Unwilling`，所以没有证据确认具体原因。下文 §1–§7 保留旧实验的时间线，以 §7 的结果为准。
 
 [winawdl 的实测报告](https://github.com/raph559/winawdl/blob/0db7031589dc2bca03c0893db341176376962047/README.md#where-it-stands) 记录了 Windows → iPhone 的成功发送（RTL8852CE，单台 iPhone）。本地核对：该版本的 `airdrop/sender.py` 和 `airdrop/identity.py` 与本项目锁定的 `2196fb48` 字节相同；其 `/Discover` 用空 plist，自签 TLS 身份，不附带 Apple 签发的联系人记录。[PulseIt](https://github.com/gsl0001/windows-airdrop#what-works--and-what-still-needs-testing) 也报告早期版本送达过，但用另一款 USB 网卡。这些是上游报告，不能代替本项目的真机验收。

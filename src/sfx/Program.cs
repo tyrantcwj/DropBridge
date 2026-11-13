@@ -198,6 +198,11 @@ internal static class Program
                 UseShellExecute = true,
                 Arguments = "--root \"" + target + "\" --data \"" + DataDir() + "\"",
             };
+            if (args.Length == 2 && args[0] == "--send-file")
+            {
+                if (args[1].IndexOf('"') >= 0 || !File.Exists(args[1])) return 2;
+                start.Arguments += " --send-file \"" + Path.GetFullPath(args[1]) + "\"";
+            }
             Process.Start(start);
             PruneOldBuilds(target);
             return 0;

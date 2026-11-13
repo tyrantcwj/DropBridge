@@ -11,6 +11,7 @@
 //   --smoke <seconds>  start, wait, stop, write data\logs\<session>\smoke.txt
 //   --auto-exit <s>    tray test hook: quit cleanly after <s> seconds
 //   --autostart-on | --autostart-off
+//   --send-file <path>  open the AirDrop picker in the tray
 //   --chanseq social|fixed  diagnostic A/B; default remains social
 //   --no-tcp-merge       pass -j 0 to awdld; default remains -j 400
 using System;
@@ -646,9 +647,11 @@ internal sealed class Supervisor
     private string BridgePath() { return Path.Combine(_backend, "radio_pipe_bridge.exe"); }
     private string NetdPath() { return Path.Combine(_backend, "awdl_netd.exe"); }
     private string AwdldPath() { return Path.Combine(_backend, "awdld.exe"); }
-    private string PythonPath() { return Path.Combine(_backend, "python", "python.exe"); }
+    internal string PythonPath() { return Path.Combine(_backend, "python", "python.exe"); }
     private string ReceiverPath() { return Path.Combine(_backend, "airdrop", "receiver.py"); }
-    private string AddressFile() { return Path.Combine(_data, "awdl_netd.addr"); }
+    internal string AddressFile() { return Path.Combine(_data, "awdl_netd.addr"); }
+    internal bool HasSender { get { return File.Exists(AirDropSend.ScriptPath(_root)); } }
+    private bool SendEnabled { get { return AllowSend || HasSender; } }
 
     public List<string> Validate()
     {
@@ -672,7 +675,7 @@ internal sealed class Supervisor
         text.AppendLine("radio: " + RadioPath() + " " + RadioArguments);
         text.AppendLine("bridge: " + BridgePath());
         text.AppendLine("netd: " + NetdPath() + "  [AWDL_NETD_MDNS_PROXY=1]" +
-                        (AllowSend ? "  [AWDL_NETD_OUTBOUND=8772: PC -> phone]" : ""));
+                        (SendEnabled ? "  [AWDL_NETD_OUTBOUND=8772: PC -> phone]" : ""));
         text.AppendLine("awdld: " + AwdldPath() + " " + AwdldArguments);
         text.AppendLine("tcp_merge: " + (TcpMerge ? "on (join_us=400)" : "off (join_us=0)"));
         text.AppendLine("streams: " + AwdldStreams + (AwdldStreams == 1 ? " (honest for 1T1R)" : " (A/B only)"));
@@ -812,12 +815,12 @@ internal sealed class Supervisor
 
     // A stale instance holding a port is the most common start failure; report
     // it before the radio is touched instead of after a 40 s init.
-    private static string PortProblem()
+    private string PortProblem()
     {
         var ports = new List<int> { 49876, 49877, 8771, 15353 };
-        // --allow-send makes netd listen on 8772 too; a stale holder there
+        // The sender makes netd listen on 8772 too; a stale holder there
         // would otherwise only show up as a silent outbound-proxy failure.
-        if (AllowSend) ports.Add(8772);
+        if (SendEnabled) ports.Add(8772);
         foreach (int port in ports)
         {
             try
@@ -944,7 +947,7 @@ internal sealed class Supervisor
             {
                 { "AWDL_NETD_MDNS_PROXY", "1" },
                 { "AWDL_NETD_ADDR_FILE", AddressFile() },
-                { "AWDL_NETD_OUTBOUND", AllowSend ? "8772" : null },
+                { "AWDL_NETD_OUTBOUND", SendEnabled ? "8772" : null },
             }, _root, "waiting for awdld", _log);
         // As the AWDL sync master the phone keeps its data in our 149 MHz slots
         // and throughput roughly doubles; as a slave it only uses ~2/16 slots.
@@ -1482,6 +1485,7 @@ internal sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem _folderItem;
     private string _beaconLog;
     private readonly Settings _prefs;
+    private AirDropSendDialog _sendDialog;
 
     public TrayApp(Supervisor supervisor, int autoExitSeconds)
     {
@@ -1495,6 +1499,31 @@ internal sealed class TrayApp : ApplicationContext
         _ui = SynchronizationContext.Current as WindowsFormsSynchronizationContext;
         _status = new ToolStripMenuItem("状态：启动中…") { Enabled = false };
         menu.Items.Add(_status);
+        if (_supervisor.HasSender)
+        {
+            menu.Items.Add(new ToolStripMenuItem("通过 AirDrop 发送文件…", null, delegate
+            {
+                using (var chooser = new OpenFileDialog())
+                    if (chooser.ShowDialog() == DialogResult.OK) OpenSendDialog(chooser.FileName);
+            }));
+            var explorerMenu = new ToolStripMenuItem("启用文件右键 AirDrop 菜单")
+                { Checked = AirDropSend.ExplorerMenuEnabled() };
+            explorerMenu.Click += delegate
+            {
+                try
+                {
+                    bool enabled = !explorerMenu.Checked;
+                    AirDropSend.SetExplorerMenu(enabled);
+                    explorerMenu.Checked = enabled;
+                }
+                catch (Exception error)
+                {
+                    _supervisor.Log("AirDrop menu: " + error);
+                    MessageBox.Show("无法更新文件右键菜单。请查看 DropBridge 日志。", "DropBridge");
+                }
+            };
+            menu.Items.Add(explorerMenu);
+        }
         menu.Items.Add(new ToolStripMenuItem("打开接收文件夹", null,
             delegate { OpenFolder(_supervisor.ReceivedDirectory); }));
         _folderItem = new ToolStripMenuItem("接收文件夹：" + ShortPath(_supervisor.ReceivedDirectory) + "…", null,
@@ -1593,6 +1622,12 @@ internal sealed class TrayApp : ApplicationContext
             string uri = Program.PendingActivation;
             Program.PendingActivation = null;
             HandleActivation(uri);
+        }
+        if (Program.PendingSendFile != null)
+        {
+            string file = Program.PendingSendFile;
+            Program.PendingSendFile = null;
+            Ui(delegate { OpenSendDialog(file); });
         }
     }
 
@@ -1833,6 +1868,11 @@ internal sealed class TrayApp : ApplicationContext
     /* Q62: the toast button launched us with dropbridge://copy?file=... */
     private void HandleActivation(string uri)
     {
+        if (uri.StartsWith(AirDropSend.PipePrefix, StringComparison.Ordinal))
+        {
+            OpenSendDialog(uri.Substring(AirDropSend.PipePrefix.Length));
+            return;
+        }
         string file = Activation.FileFromUri(uri);
         if (string.IsNullOrEmpty(file))
         {
@@ -1858,6 +1898,28 @@ internal sealed class TrayApp : ApplicationContext
             LogLine("clipboard: failed " + file + ": " + error);
             _icon.ShowBalloonTip(4000, _icon.Text, "复制失败：" + error, ToolTipIcon.Warning);
         }
+    }
+
+    private void OpenSendDialog(string file)
+    {
+        if (_exiting) return;
+        if (!_supervisor.HasSender || !File.Exists(file))
+        {
+            MessageBox.Show(!_supervisor.HasSender ? "请退出旧版 DropBridge，再启动支持发送的版本。"
+                : "找不到要发送的文件。", "DropBridge");
+            return;
+        }
+        if (_sendDialog != null)
+        {
+            _sendDialog.Activate();
+            if (!_sendDialog.IsSendingFile(file))
+                MessageBox.Show(_sendDialog, "请先完成或关闭当前发送窗口，再选择另一个文件。", "DropBridge");
+            return;
+        }
+        _sendDialog = new AirDropSendDialog(_supervisor, file);
+        _sendDialog.FormClosed += delegate { _sendDialog = null; };
+        _sendDialog.Show();
+        _sendDialog.Activate();
     }
 
     private bool IsInsideReceivedFolder(string file)
@@ -2461,6 +2523,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_exiting) return;
         if (Interlocked.CompareExchange(ref _starting, 1, 0) != 0) return;
+        _supervisor.LastError = "";
         if (!automatic)
         {
             // A start the user asked for gets a fresh automatic-restart budget.
@@ -2859,6 +2922,7 @@ internal sealed class TrayApp : ApplicationContext
     private void Exit()
     {
         _exiting = true;
+        if (_sendDialog != null) _sendDialog.Close();
         _watchdog.Stop();
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         if (_watcher != null) _watcher.EnableRaisingEvents = false;
@@ -3240,6 +3304,13 @@ internal static class Activation
     public const string Scheme = "dropbridge://";
     private const string PipeName = "DropBridge.Activate";
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool GetNamedPipeServerProcessId(
+        Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint processId);
+
     public static bool IsActivation(string value)
     {
         return !string.IsNullOrEmpty(value) &&
@@ -3253,6 +3324,12 @@ internal static class Activation
             using (var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out))
             {
                 client.Connect(400);
+                if (uri.StartsWith(AirDropSend.PipePrefix, StringComparison.Ordinal))
+                {
+                    uint processId;
+                    if (GetNamedPipeServerProcessId(client.SafePipeHandle, out processId))
+                        AllowSetForegroundWindow(processId);
+                }
                 using (var writer = new StreamWriter(client))
                 {
                     writer.WriteLine(uri);
@@ -3465,6 +3542,7 @@ internal static class Program
     /* Set when the process was started by the toast button and no tray was
      * running yet; TrayApp replays it once the UI is up. */
     internal static string PendingActivation;
+    internal static string PendingSendFile;
 
     [STAThread]
     private static int Main(string[] args)
@@ -3493,10 +3571,15 @@ internal static class Program
         bool allowSend = false;
         int streams = 1;
         string dataArgument = null;
+        string sendFile = null;
         for (int index = 0; index < args.Length; index++)
         {
             switch (args[index])
             {
+                case AirDropSend.FileSwitch:
+                    if (index + 1 != args.Length - 1) return 2;
+                    sendFile = args[++index];
+                    break;
                 case "--root":
                     if (index + 1 < args.Length) rootArgument = args[++index];
                     break;
@@ -3596,6 +3679,7 @@ internal static class Program
             "--root", "--data", "--check", "--out", "--smoke", "--auto-exit",
             "--channel", "--width", "--chanseq", "--no-tcp-merge", "--allow-send",
             "--autostart-on", "--autostart-off", "--install-driver", "--streams",
+            AirDropSend.FileSwitch,
         };
         if (args.Length > 0 && Array.IndexOf(knownSwitches, args[0]) < 0)
         {
@@ -3657,10 +3741,28 @@ internal static class Program
             }
         }
 
+        if (sendFile != null)
+        {
+            if (!File.Exists(sendFile))
+            {
+                MessageBox.Show("找不到要发送的文件。", "DropBridge");
+                return 2;
+            }
+            sendFile = Path.GetFullPath(sendFile);
+        }
         bool created;
         using (var mutex = new Mutex(true, @"Local\DropBridge-tray", out created))
         {
-            if (!created) return 0;
+            if (!created)
+            {
+                if (sendFile != null && !Activation.Send(AirDropSend.PipePrefix + sendFile))
+                {
+                    MessageBox.Show("无法联系正在运行的 DropBridge。请稍后重试。", "DropBridge");
+                    return 1;
+                }
+                return 0;
+            }
+            PendingSendFile = sendFile;
             Application.EnableVisualStyles();
             var supervisor = new Supervisor(root, stamp, true, channel, width, dataArgument, channelSequence, tcpMerge);
             // Q59d: only the tray instance owns the notification identity. Doing it

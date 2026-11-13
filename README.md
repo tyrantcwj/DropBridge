@@ -50,6 +50,15 @@ iPhone 分享 → 隔空投送 → 选 **DropBridge**。
 - 收到后弹出通知，图片可一键复制到剪贴板。
 - 实况照片和 HEIC 默认额外生成 `<原名>-still.jpg`，方便直接查看。
 
+### 从 Windows 发送
+
+1. 在 DropBridge 托盘菜单勾选「启用文件右键 AirDrop 菜单」。
+2. 解锁 iPhone，开启隔空投送的「所有人（10 分钟）」。
+3. 在资源管理器右键单个文件，选「通过 AirDrop 发送…」。Windows 11 可在「显示更多选项」中找到。也可以从托盘的「通过 AirDrop 发送文件…」选择文件。
+4. 在窗口里选择设备，点击「发送」，再在 iPhone 上点「接受」。
+
+发送仍在测试。若手机没有出现，确认蓝牙 beacon 已开启，再点「重新搜索」。部分 iOS 设备可能在 TLS 阶段拒绝连接，详情见 [发送诊断](docs/SEND_PATH.md)。
+
 ### 托盘菜单
 
 右键托盘图标：查看状态、打开/更改接收文件夹、打开日志、复制诊断信息、开机自启、安装驱动、修改设备名称、清理通知注册信息、蓝牙 beacon 开关、实况图单图副本开关、重新启动后端、重置链路、退出。
@@ -74,7 +83,7 @@ DropBridge\
 ### 升级和卸载
 
 - **升级**：覆盖 `DropBridge.exe` 和 `backend\`，保留 `data\`。
-- **卸载**：托盘里取消「开机自启」、点「清理通知注册信息」、退出，删除文件夹。恢复原驱动见 [docs/BINDING_RUNBOOK.md](docs/BINDING_RUNBOOK.md)。
+- **卸载**：托盘里取消「开机自启」和「启用文件右键 AirDrop 菜单」，点「清理通知注册信息」，退出后删除文件夹。恢复原驱动见 [docs/BINDING_RUNBOOK.md](docs/BINDING_RUNBOOK.md)。
 
 ### 常见问题
 
@@ -105,7 +114,7 @@ DropBridge\
 <details>
 <summary><b>Windows 能主动投送到 iPhone 吗？</b></summary>
 
-DropBridge 目前只交付接收功能。发送原型已在真机上发现过 iPhone 并建立 TCP 连接，但 TLS 报证书类告警，尚无成功送达的记录。[上游 winawdl](https://github.com/raph559/winawdl#where-it-stands) 在另一款网卡和一台 iPhone 上报告过用自签证书成功投送，所以不能由这次失败推断所有 iPhone 都必须验证 Apple 签发的发送方身份。复测方法见 [发送诊断](docs/SEND_PATH.md)。Mac 未实测。
+DropBridge 已提供实验性的发送窗口。早期测试发现过 iPhone 并建立 TCP 连接，但该手机在 TLS 阶段返回证书类告警。复测方法见 [发送诊断](docs/SEND_PATH.md)。
 </details>
 
 <details>
@@ -199,7 +208,7 @@ dist\DropBridge\DropBridge.exe --check     # 应 exit 0
 
 **未解决**
 
-- 当前发行版只支持接收；发送原型尚未在 DropBridge 上验收（Q48）
+- Windows → iPhone 发送窗口已接入，真机送达待验收（Q48）
 - 首次传输后发现丢失、多机降速（Q51）
 - 24 小时常驻测试未完成（Q7）
 - `/Discover` 分块解析过严（Q43）
