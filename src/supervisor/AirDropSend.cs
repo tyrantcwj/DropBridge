@@ -149,7 +149,12 @@ internal sealed class AirDropSendDialog : Form
         _send.Click += delegate { SendSelected(); };
         _refresh = new Button { Text = "重新搜索", AutoSize = true };
         _refresh.Click += delegate { Search(); };
-        buttons.Controls.AddRange(new Control[] { close, _send, _refresh });
+        var pickup = new Button { Text = "用 iPhone「文件」取件…", AutoSize = true };
+        pickup.Click += delegate
+        {
+            using (var dialog = new IPhoneFilePickupDialog(_file)) dialog.ShowDialog(this);
+        };
+        buttons.Controls.AddRange(new Control[] { close, _send, _refresh, pickup });
         layout.Controls.Add(buttons, 0, 4);
         CancelButton = close;
 
