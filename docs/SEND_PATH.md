@@ -2,6 +2,18 @@
 
 便携包已接入 Windows 发送窗口。在托盘启用文件右键菜单后，从单个文件的「通过 AirDrop 发送…」打开窗口。选中设备后才会发出接收请求。历史 TLS 问题仍需按下文在真机复测。
 
+## 原生 AirDrop「仅限联系人」复核（2026-11-14）
+
+目标是 Windows 直接发送，iPhone 保持「仅限联系人」并弹出系统接收框。Apple 描述了两个校验阶段：蓝牙发现时比对 Apple 账户关联的联系人标识，建立加密连接时再验证 iCloud 身份证书。DropBridge 的广播和自签 TLS 身份不满足这两个条件。旧真机日志是在「所有人」下收到证书类告警，不能用于判定「仅限联系人」下失败在哪一步。 [Apple 平台安全文档](https://support.apple.com/nl-nl/guide/security-pdf/sec2261183f4/web)
+
+- Apple 的投送码指引要求首次让接收方开启「所有人（10 分钟）」。兼容设备之间可以记住对方 30 天。公开文档未提供 Windows 发起配对的接口。 [Apple 投送码指引](https://support.apple.com/en-am/119857)
+- Google 的 AirDrop 互通说明仍要求 iPhone 开启「所有人（10 分钟）」，适用发送设备列表未包含 Windows。 [Google Quick Share 帮助](https://support.google.com/android/answer/9286773?hl=en)
+- 欧盟委员会列出的 Wi-Fi Aware 等接口用于第三方应用实现近距离文件传输。现有公开接口没有说明如何把 Windows 注册为 iPhone 原生 AirDrop 的联系人发送方。Apple 提供开发者互通申请渠道。 [欧盟委员会互通说明](https://digital-markets-act.ec.europa.eu/factsheet-how-dma-making-smartphones-better-interoperability-and-data-portability-case-studies-2026-05-11_en) · [Apple 互通申请](https://developer.apple.com/support/interoperability-requests/)
+
+待 Apple 提供可用的发送身份签发或经用户授权的 Windows 配对入口后，再在同一台 iPhone 保持「仅限联系人」的情况下验证发现、系统弹窗、接受和文件落地。
+
+## 历史发送实验
+
 **2026-11-13 复核：DropBridge 发送仍未跑通，可以继续做兼容性实验。** 旧测试已通过 BLE 唤醒、mDNS SRV 发现和出站 TCP，在 TLS 阶段收到证书类告警。旧工具把多种告警都归为 `Unwilling`，所以没有证据确认具体原因。下文 §1–§7 保留旧实验的时间线，以 §7 的结果为准。
 
 [winawdl 的实测报告](https://github.com/raph559/winawdl/blob/0db7031589dc2bca03c0893db341176376962047/README.md#where-it-stands) 记录了 Windows → iPhone 的成功发送（RTL8852CE，单台 iPhone）。本地核对：该版本的 `airdrop/sender.py` 和 `airdrop/identity.py` 与本项目锁定的 `2196fb48` 字节相同；其 `/Discover` 用空 plist，自签 TLS 身份，不附带 Apple 签发的联系人记录。[PulseIt](https://github.com/gsl0001/windows-airdrop#what-works--and-what-still-needs-testing) 也报告早期版本送达过，但用另一款 USB 网卡。这些是上游报告，不能代替本项目的真机验收。
