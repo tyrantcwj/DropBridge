@@ -179,6 +179,7 @@ internal sealed class Child
     private readonly string _needle;
     private readonly LogSink _log;
     private readonly Action<string> _lineSeen;
+    private readonly bool _observeStdoutOnly;
     private Process _process;
     private long _lastOutputTicks = DateTime.UtcNow.Ticks;
 
@@ -194,7 +195,8 @@ internal sealed class Child
 
     public Child(string name, string exe, string arguments,
                  Dictionary<string, string> environment, string workdir,
-                 string needle, LogSink log, Action<string> lineSeen = null)
+                 string needle, LogSink log, Action<string> lineSeen = null,
+                 bool observeStdoutOnly = false)
     {
         Name = name;
         _exe = exe;
@@ -204,6 +206,7 @@ internal sealed class Child
         _needle = needle;
         _log = log;
         _lineSeen = lineSeen;
+        _observeStdoutOnly = observeStdoutOnly;
     }
 
     public bool HasExited
@@ -248,20 +251,20 @@ internal sealed class Child
         // instead (AIRBRIDGE_PARENT_PID) and unwinds by itself; if it ever hangs,
         // ReclaimLeftovers() on the next start clears it.
         if (Name != "radio") ChildJob.Add(_process);
-        _process.OutputDataReceived += (sender, line) => OnLine(line.Data);
-        _process.ErrorDataReceived += (sender, line) => OnLine(line.Data);
+        _process.OutputDataReceived += (sender, line) => OnLine(line.Data, true);
+        _process.ErrorDataReceived += (sender, line) => OnLine(line.Data, false);
         _process.BeginOutputReadLine();
         _process.BeginErrorReadLine();
         _log.Write(Name, "started pid " + _process.Id + " (" + _exe + " " + _arguments + ")");
         return true;
     }
 
-    private void OnLine(string line)
+    private void OnLine(string line, bool stdout)
     {
         if (line == null) return;
         Interlocked.Exchange(ref _lastOutputTicks, DateTime.UtcNow.Ticks);
         _log.Write(Name, line);
-        if (_lineSeen != null) _lineSeen(line);
+        if (_lineSeen != null && (stdout || !_observeStdoutOnly)) _lineSeen(line);
         if (_needle != null && line.IndexOf(_needle, StringComparison.Ordinal) >= 0)
         {
             Ready.Set();
@@ -446,6 +449,7 @@ internal sealed class Supervisor
     // Per-user state (markers, logs) belongs here, not under Root: in the
     // single-exe layout Root is app\<build>, which changes on every upgrade.
     public string DataDirectory { get { return _data; } }
+    public event Action<string> ReceiveCompleted;
 
     private Child[] Snapshot()
     {
@@ -723,16 +727,28 @@ internal sealed class Supervisor
 
     private Child NewReceiver()
     {
+        // Keep the path this particular receiver writes to if settings change
+        // while the completion signal is on its way to the tray.
+        string destination = ReceivedDirectory;
         return new Child("receiver", PythonPath(),
             // "--name=value": a name that starts with "-" (e.g. "-PC") would
             // otherwise be read by argparse as an option and stop the receiver.
             "-u " + QuoteArgument(ReceiverPath()) + " --name=" + QuoteArgument(Prefs.DeviceName) +
             " --listen 127.0.0.1" +
             " --mdns-address-file " + QuoteArgument(AddressFile()) +
-            " --outdir " + QuoteArgument(ReceivedDirectory) +
+            " --outdir " + QuoteArgument(destination) +
             " --keys " + QuoteArgument(Path.Combine(_data, "keys")) + " --trace",
-            new Dictionary<string, string> { { "PYTHONUNBUFFERED", "1" } },
-            _root, "receiving as", _log);
+            new Dictionary<string, string>
+            {
+                { "PYTHONUNBUFFERED", "1" },
+                { "DROPBRIDGE_RECEIVE_EVENTS", "1" },
+            },
+            _root, "receiving as", _log, delegate(string line)
+            {
+                if (line != "DROPBRIDGE_RECEIVE_COMPLETE") return;
+                Action<string> completed = ReceiveCompleted;
+                if (completed != null) completed(destination);
+            }, observeStdoutOnly: true);
     }
 
     public List<string> DeadNames()
@@ -1526,6 +1542,17 @@ internal sealed class TrayApp : ApplicationContext
         }
         menu.Items.Add(new ToolStripMenuItem("打开接收文件夹", null,
             delegate { OpenFolder(_supervisor.ReceivedDirectory); }));
+        var autoOpenFolder = new ToolStripMenuItem("接收后自动打开文件夹")
+        {
+            Checked = _prefs.OpenReceivedFolder,
+        };
+        autoOpenFolder.Click += delegate
+        {
+            _prefs.SetOpenReceivedFolder(!_prefs.OpenReceivedFolder);
+            autoOpenFolder.Checked = _prefs.OpenReceivedFolder;
+        };
+        menu.Items.Add(autoOpenFolder);
+        _supervisor.ReceiveCompleted += OnReceiveCompleted;
         _folderItem = new ToolStripMenuItem("接收文件夹：" + ShortPath(_supervisor.ReceivedDirectory) + "…", null,
             delegate { ChooseReceivedFolder(); }) { ToolTipText = "选择收到的文件保存到哪个目录；改完立即生效并记住" };
         menu.Items.Add(_folderItem);        menu.Items.Add(new ToolStripMenuItem("打开日志", null,
@@ -2855,11 +2882,20 @@ internal sealed class TrayApp : ApplicationContext
         try
         {
             Directory.CreateDirectory(path);
-            Process.Start("explorer.exe", "\"" + path + "\"");
+            Process.Start("explorer.exe", Supervisor.QuoteArgument(path));
         }
         catch (Exception)
         {
         }
+    }
+
+    private void OnReceiveCompleted(string destination)
+    {
+        Ui(delegate
+        {
+            if (!_exiting && _prefs.OpenReceivedFolder && Directory.Exists(destination))
+                OpenFolder(destination);
+        });
     }
 
     /* Autostart points at the stub in the folder root, not at this build's
@@ -2922,6 +2958,7 @@ internal sealed class TrayApp : ApplicationContext
     private void Exit()
     {
         _exiting = true;
+        _supervisor.ReceiveCompleted -= OnReceiveCompleted;
         if (_sendDialog != null) _sendDialog.Close();
         _watchdog.Stop();
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
@@ -2966,16 +3003,19 @@ internal sealed class Settings
     public bool Beacon { get; private set; }
     // Q64: write a plain still copy for Live Photos / HEIC files.
     public bool StillCopy { get; private set; }
+    public bool OpenReceivedFolder { get; private set; }
     // Q65: where received files land; empty means <data>\received.
     public string ReceivedFolder { get; private set; }
 
-    private Settings(string path, string deviceName, bool beacon, bool stillCopy, string receivedFolder)
+    private Settings(string path, string deviceName, bool beacon, bool stillCopy,
+                     string receivedFolder, bool openReceivedFolder)
     {
         _path = path;
         DeviceName = deviceName;
         Beacon = beacon;
         StillCopy = stillCopy;
         ReceivedFolder = receivedFolder;
+        OpenReceivedFolder = openReceivedFolder;
     }
 
     public static Settings Load(string dataDirectory)
@@ -2984,6 +3024,7 @@ internal sealed class Settings
         string deviceName = DefaultDeviceName;
         bool beacon = true;
         bool stillCopy = true;
+        bool openReceivedFolder = true;
         string receivedFolder = "";
         try
         {
@@ -3017,6 +3058,11 @@ internal sealed class Settings
                         // An unusable path in a hand-edited file falls back to the default.
                         receivedFolder = CleanFolder(value) ?? "";
                     }
+                    else if (key.Equals("openReceivedFolder", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool enabled;
+                        if (bool.TryParse(value, out enabled)) openReceivedFolder = enabled;
+                    }
                 }
             }
             else if (File.Exists(Path.Combine(dataDirectory, "beacon-off")))
@@ -3028,7 +3074,7 @@ internal sealed class Settings
         catch (Exception)
         {
         }
-        return new Settings(path, deviceName, beacon, stillCopy, receivedFolder);
+        return new Settings(path, deviceName, beacon, stillCopy, receivedFolder, openReceivedFolder);
     }
 
     public void SetDeviceName(string name)
@@ -3052,6 +3098,12 @@ internal sealed class Settings
     public void SetReceivedFolder(string folder)
     {
         ReceivedFolder = folder ?? "";
+        Save();
+    }
+
+    public void SetOpenReceivedFolder(bool enabled)
+    {
+        OpenReceivedFolder = enabled;
         Save();
     }
 
@@ -3093,6 +3145,7 @@ internal sealed class Settings
                 text.AppendLine("beacon=" + (Beacon ? "true" : "false"));
                 text.AppendLine("stillCopy=" + (StillCopy ? "true" : "false"));
                 text.AppendLine("receivedFolder=" + ReceivedFolder);
+                text.AppendLine("openReceivedFolder=" + (OpenReceivedFolder ? "true" : "false"));
                 File.WriteAllText(_path, text.ToString(), new UTF8Encoding(false));
             }
             catch (Exception)

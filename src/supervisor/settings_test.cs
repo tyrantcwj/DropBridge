@@ -18,6 +18,7 @@ internal static class SettingsTest
             Settings fresh = Settings.Load(root);
             Check(ref failures, fresh.DeviceName == "DropBridge", "default device name");
             Check(ref failures, fresh.Beacon, "beacon defaults to on");
+            Check(ref failures, fresh.OpenReceivedFolder, "folder opens by default");
             Check(ref failures, !File.Exists(Path.Combine(root, "settings.ini")),
                 "loading alone does not create a file");
 
@@ -36,6 +37,8 @@ internal static class SettingsTest
             Check(ref failures, again.StillCopy, "stillCopy defaults to on");
             again.SetStillCopy(false);
             Check(ref failures, !Settings.Load(root).StillCopy, "stillCopy=off persists");
+            again.SetOpenReceivedFolder(false);
+            Check(ref failures, !Settings.Load(root).OpenReceivedFolder, "openReceivedFolder=off persists");
 
             // Q65: the received folder round-trips and bad paths are rejected.
             string custom = Path.Combine(root, "photos");

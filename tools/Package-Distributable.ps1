@@ -42,6 +42,9 @@ foreach ($p in @($supervisor, $radio, $bridge, $netd, $awdld, $libusb)) {
 }
 Need $python 'prepare build\python-embed (embeddable Python + cryptography) first'
 Need (Join-Path $airdrop 'receiver.py') 'upstream/winawdl is missing'
+if (-not (Select-String -LiteralPath (Join-Path $airdrop 'receiver.py') -SimpleMatch 'DROPBRIDGE_RECEIVE_COMPLETE' -Quiet)) {
+    throw 'receiver is missing the completion signal; run tools\Apply-AwdlPatches.ps1 first'
+}
 Need (Join-Path $airdrop 'sender.py') 'restore the pinned WinAWDL AirDrop modules'
 $driverSource = Join-Path $root 'packaging\driver'
 & (Join-Path $PSScriptRoot 'Test-DriverPackage.ps1') -DriverDirectory $driverSource

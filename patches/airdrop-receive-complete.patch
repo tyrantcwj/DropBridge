@@ -1,0 +1,25 @@
+diff --git a/airdrop/receiver.py b/airdrop/receiver.py
+--- a/airdrop/receiver.py
++++ b/airdrop/receiver.py
+@@ -75,7 +75,10 @@
+         pass
+ 
+     def stored(self, token, names):
+-        pass
++        # Stdout carries only receiver events when started by the DropBridge tray.
++        if names and os.environ.get('DROPBRIDGE_RECEIVE_EVENTS') == '1':
++            sys.stdout.write('DROPBRIDGE_RECEIVE_COMPLETE\n')
++            sys.stdout.flush()
+ 
+     def upload_failed(self, token, reason):
+         pass
+@@ -467,7 +470,8 @@
+         sys.stdout = redact.Stream(sys.stdout, redactor.hide)
+         sys.stderr = redact.Stream(sys.stderr, redactor.hide)
+     logging.basicConfig(level=logging.DEBUG if settings.trace else logging.INFO,
+-                        stream=sys.stdout,
++                        stream=(sys.stderr if os.environ.get('DROPBRIDGE_RECEIVE_EVENTS') == '1'
++                                else sys.stdout),
+                         format='%(asctime)s %(levelname)s %(message)s')
+     try:
+         context = tls_context(settings.keys)
