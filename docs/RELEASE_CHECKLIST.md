@@ -118,6 +118,15 @@ Q68、Q69、Q70 三轮修复只提交了源码，没有编译过。当前代码�
 
 ## 7. 发布动作
 
+### 本分支便携版在线更新
+
+- [ ] 在 `src/supervisor/GitHubUpdate.cs` 提升 AssemblyVersion，第四段固定为 0。例如下一版 `0.2.1.0` 对应标签 `v0.2.1`。重编并运行 `tools/Build-Supervisor.ps1 -Test` 和 `tools/Package-Distributable.ps1`，复核 `VERSION.txt`。
+- [ ] 隔离验证可执行 `build\supervisor\Release\update_test.exe dist\DropBridge-portable.zip <旧版DropBridge.exe路径>`。它用测试进程模拟重启，不启动无线。用 `update_test.exe --live` 单独验证实际的版本查询。
+- [ ] 获得发布授权后，在 [tyrantcwj/DropBridge Releases](https://github.com/tyrantcwj/DropBridge/releases) 创建与版本一致的正式版，上传原名 `DropBridge-portable.zip`。核对 GitHub 的 SHA-256 digest 与本地 ZIP。仅推送分支、创建标签、草稿、预发布或自动生成的源码包都不会触发更新。
+- [ ] 在旧便携版手动检查，确认下载后重启，配置、密钥、接收目录和 setup 文件未变。更新器从最近 30 条发布记录中选数字版本最高的正式版，只安装更高版本。压缩包上限 100 MiB，解压后最多 300 MiB。校验依赖 GitHub 的 HTTPS 和附件摘要，不能替代独立的代码签名。
+
+### 通用发布检查
+
 - [ ] 【对外】代码签名：`DropBridge.exe` 和各后端 exe 没有签名，SmartScreen 会警告；驱动包用的是自签证书。决定是否购买证书签名；不签就在发布说明里写明预期的警告和用户需要做的操作。
 - [ ] 所有改动已提交，[WORK_QUEUE.md](WORK_QUEUE.md) 里 Q68、Q69、Q70 的「证据待补」都已补上。
 - [ ] 打版本标签；发布说明写明：提交号、zip 的 SHA-256、支持的硬件（USB ID `0bda:c820`）和系统、已知问题、许可证说明、源码获取方式。

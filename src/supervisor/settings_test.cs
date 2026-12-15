@@ -27,6 +27,9 @@ internal static class SettingsTest
             Check(ref failures, !migrated.Beacon, "legacy beacon-off marker turns the beacon off");
             File.Delete(Path.Combine(root, "beacon-off"));
 
+            Check(ref failures, fresh.AutoCheckUpdates, "check for updates by default");
+            fresh.SetAutoCheckUpdates(false);
+            Check(ref failures, !Settings.Load(root).AutoCheckUpdates, "update opt-out persists");
             fresh.SetDeviceName("客厅的电脑");
             fresh.SetBeacon(false);
             Settings again = Settings.Load(root);

@@ -104,6 +104,7 @@
 | Q73 | Windows 直发，iPhone「仅限联系人」弹出原生接收框 | ⛔ 现有 DropBridge 缺 iPhone 认可的发送身份。已复核投送码、Quick Share 和已公布的互通接口。待公开身份签发或配对接口 | [发送诊断](SEND_PATH.md#原生-airdrop仅限联系人复核2026-11-14) |
 | Q74 | 收到投送后打开接收文件夹 | ✅ 每批成功保存后默认打开实际接收目录，托盘可关闭。本机 TLS 测试验证多文件只发一次事件、损坏归档和手动复制不发事件。真机待验 | WORK_LOG.md 2026-11-15 |
 | Q75 | 合并原版 7829fb2 | ✅ 本机重新构建四个后端程序与托盘。radio 2/2、netd 7/7、托盘 3 项及 DPI、双重驱动校验、便携包自检通过。未测试硬件 | WORK_LOG.md 2026-12-15 |
+| Q76 | 便携版 GitHub 更新 | ✅ v0.2.0 支持后台提示与手动确认更新。真实查询当前无正式版，下载链路单独验证，隔离升级及模拟重启连续 3 次通过，回滚测试通过。待 fork 发布新版后实测完整在线升级 | WORK_LOG.md 2026-12-15、src/supervisor/update_test.cs |
 
 | Q50 | 迁移环境后完整本机编译与打包 | ✅ 2026-10-30：恢复锁定上游与依赖，MSVC 2026 构建 radio/netd/托盘，MinGW 构建 IPC awdld；生成 portable ZIP、headless ZIP 与单文件 EXE，两种布局 `--check` exit 0。radio 2/2、AWDL 5 个测试程序、托盘 3 项、分析器 10/10 通过；netd 6/7，IPC 测试 15 秒及独立 90 秒均超时，未解决。lwIP 使用 2.2.1，区别于历史文档中的 2.2.2；不是旧包逐字节重建。未启动无线或测试手机 | `evidence/compile-windows-2026-10-30.log`、`build/*-build*.log` |
 

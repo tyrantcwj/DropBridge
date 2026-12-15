@@ -144,6 +144,7 @@ $commit = (& git rev-parse --short HEAD 2>$null)
 if (-not $commit) { $commit = 'unknown' }
 $version = @(
     'DropBridge build'
+    ('version    v' + [Reflection.AssemblyName]::GetAssemblyName($supervisor).Version.ToString(3))
     ('built      ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss zzz'))
     ('git        ' + $commit)
     ('supervisor ' + (Get-FileHash $supervisor -Algorithm SHA256).Hash.ToLowerInvariant())

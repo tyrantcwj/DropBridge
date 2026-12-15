@@ -1,5 +1,12 @@
 # 工作记录 / 下一位 Agent 交接
 
+## 2026-12-15：Q76 便携版 GitHub 更新
+
+- 本分支首个支持更新的版本为 v0.2.0。启动 30 秒后及每 24 小时查询 tyrantcwj/DropBridge 的 GitHub Releases，托盘可关闭或手动检查。只接受高于本机的正式版 vX.Y.Z 和名为 DropBridge-portable.zip 的附件。用户确认后才下载并重启。标签与打包流程见 docs/RELEASE_CHECKLIST.md。
+- 下载限制为 GitHub HTTPS 和指定的附件域名，检查附件大小、SHA-256、路径、必需文件、程序集版本并执行 --check。按文件备份和替换，更新期间跳过 setup、data。锁定文件、落地后自检异常或重启进程创建失败触发回滚。无独立发行签名，信任仓库发布权限和 GitHub 的摘要。突然断电仍可能需要手动从 rollback 恢复。
+- 本机 Build-Supervisor.ps1 -Test 通过，覆盖 DPI、原测试、关闭自动检查后设置持久化、版本选择、异常包、文件占用和自检失败回滚。对实际便携包执行 update_test.exe 的集成测试，测试进程代替新版托盘模拟重启。曾发现临时目录清理早于更新进程退出，改为等待进程结束后清理，连续三轮通过，保留 setup 和 data 样本。便携版 --check 和 CRC 通过。另跑 5 个 AWDL 离线测试、tools/check_project.py 和回环 TLS 双文件接收测试通过。
+- update_test.exe --live 实查 fork 未发布正式版。单独用同一下载函数读取上游公开 ZIP 到内存，校验 SHA-256 为 4adbd313794cc77e1f08f3cee84ca7d06d463b9591aeeee544e497cd07cdcf03，未安装上游包。尚未验证 fork 发布真实新版本后的全流程、无线硬件、Apple 真机传输。未改系统驱动、网络或防火墙，未推送或发布。
+
 ## 2026-12-15：Q75 合并原版 Windows 兼容性更新
 
 - 合入 MIT 同源仓库 7829fb2，保留右键发送、接收完成事件、自动打开目录和原有驱动签名校验，在暂存后追加上游校验。上游 Q71–73 和 evidence 下 11 月 17 日的硬件记录属于上游作者。用户反馈原版仍不可用，缺本次安装失败日志，原因待查。

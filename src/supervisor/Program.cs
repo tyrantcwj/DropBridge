@@ -1432,7 +1432,7 @@ internal sealed class DeviceNameDialog : Form
     }
 }
 
-internal sealed class TrayApp : ApplicationContext
+internal sealed partial class TrayApp : ApplicationContext
 {
     private readonly Supervisor _supervisor;
     private readonly NotifyIcon _icon;
@@ -1555,6 +1555,7 @@ internal sealed class TrayApp : ApplicationContext
             _slowWarned = false;
             RequestStart(false);
         }));
+        AddUpdateMenu(menu);
         menu.Items.Add(new ToolStripMenuItem("退出", null, delegate { Exit(); }));
 
         _taskbarLight = TrayIcons.TaskbarIsLight();
@@ -2929,7 +2930,9 @@ internal sealed class TrayApp : ApplicationContext
 
     private void Exit()
     {
+        if (_exiting) return;
         _exiting = true;
+        _updateTimer.Dispose();
         _supervisor.ReceiveCompleted -= OnReceiveCompleted;
         if (_sendDialog != null) _sendDialog.Close();
         _watchdog.Stop();
@@ -2975,12 +2978,13 @@ internal sealed class Settings
     public bool Beacon { get; private set; }
     // Q64: write a plain still copy for Live Photos / HEIC files.
     public bool StillCopy { get; private set; }
+    public bool AutoCheckUpdates { get; private set; }
     public bool OpenReceivedFolder { get; private set; }
     // Q65: where received files land; empty means <data>\received.
     public string ReceivedFolder { get; private set; }
 
     private Settings(string path, string deviceName, bool beacon, bool stillCopy,
-                     string receivedFolder, bool openReceivedFolder)
+                     string receivedFolder, bool openReceivedFolder, bool autoCheckUpdates)
     {
         _path = path;
         DeviceName = deviceName;
@@ -2988,6 +2992,7 @@ internal sealed class Settings
         StillCopy = stillCopy;
         ReceivedFolder = receivedFolder;
         OpenReceivedFolder = openReceivedFolder;
+        AutoCheckUpdates = autoCheckUpdates;
     }
 
     public static Settings Load(string dataDirectory)
@@ -2997,6 +3002,7 @@ internal sealed class Settings
         bool beacon = true;
         bool stillCopy = true;
         bool openReceivedFolder = true;
+        bool autoCheckUpdates = true;
         string receivedFolder = "";
         try
         {
@@ -3030,6 +3036,11 @@ internal sealed class Settings
                         // An unusable path in a hand-edited file falls back to the default.
                         receivedFolder = CleanFolder(value) ?? "";
                     }
+                    else if (key.Equals("autoCheckUpdates", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool enabled;
+                        if (bool.TryParse(value, out enabled)) autoCheckUpdates = enabled;
+                    }
                     else if (key.Equals("openReceivedFolder", StringComparison.OrdinalIgnoreCase))
                     {
                         bool enabled;
@@ -3046,7 +3057,7 @@ internal sealed class Settings
         catch (Exception)
         {
         }
-        return new Settings(path, deviceName, beacon, stillCopy, receivedFolder, openReceivedFolder);
+        return new Settings(path, deviceName, beacon, stillCopy, receivedFolder, openReceivedFolder, autoCheckUpdates);
     }
 
     public void SetDeviceName(string name)
@@ -3070,6 +3081,12 @@ internal sealed class Settings
     public void SetReceivedFolder(string folder)
     {
         ReceivedFolder = folder ?? "";
+        Save();
+    }
+
+    public void SetAutoCheckUpdates(bool enabled)
+    {
+        AutoCheckUpdates = enabled;
         Save();
     }
 
@@ -3117,6 +3134,7 @@ internal sealed class Settings
                 text.AppendLine("beacon=" + (Beacon ? "true" : "false"));
                 text.AppendLine("stillCopy=" + (StillCopy ? "true" : "false"));
                 text.AppendLine("receivedFolder=" + ReceivedFolder);
+                text.AppendLine("autoCheckUpdates=" + (AutoCheckUpdates ? "true" : "false"));
                 text.AppendLine("openReceivedFolder=" + (OpenReceivedFolder ? "true" : "false"));
                 File.WriteAllText(_path, text.ToString(), new UTF8Encoding(false));
             }
@@ -3572,6 +3590,13 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--apply-update")
+            return args.Length == 2 ? GitHubUpdate.Apply(args[1]) : 2;
+        if (args.Length > 0 && args[0] == "--updated")
+        {
+            if (args.Length != 2 || !GitHubUpdate.CleanUp(args[1])) return 2;
+            args = new string[0];
+        }
         // Q62: "dropbridge://copy?file=..." comes from the toast button. Hand it
         // to the running tray if there is one; otherwise start normally and
         // replay after the tray exists (and keep it out of the switch parser).

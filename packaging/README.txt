@@ -81,7 +81,12 @@ DropBridge —— Windows 隔空投送（托盘常驻）
       （导入到本机的「受信任的根证书」和「受信任的发布者」）
 
 升级
-  覆盖 DropBridge.exe 和 backend\，保留 data\。
+  便携版右键托盘图标，点「检查更新…」。仅检查 tyrantcwj/DropBridge
+  的 GitHub 正式发布版。默认在启动 30 秒后及之后每 24 小时检查，
+  可取消「自动检查更新」。有新版时先完成当前投送，再确认下载并重启。
+  在线更新保留 data\ 与 setup\，不安装驱动。
+  旧版首次升级请先退出，再一并替换 DropBridge.exe、backend\、tools\
+  和 VERSION.txt 等随包文件，保留 data\ 及自定义接收目录。
 
 卸载
   1. 在托盘关掉「开机自启」和「启用文件右键 AirDrop 菜单」，点「清理通知注册信息」，然后退出。
