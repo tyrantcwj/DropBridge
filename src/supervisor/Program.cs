@@ -302,11 +302,37 @@ internal sealed class Child
         {
             if (HasExited || DateTime.UtcNow >= deadline) break;
         }
+        if (HasExited)
+        {
+            error = _process == null ? Name + " 未启动" : EarlyExit(Name, _process.ExitCode);
+            _log.Write(Name, error);
+            return false;
+        }
         if (Ready.IsSet) return true;
-        error = HasExited
-            ? Name + " exited before it was ready"
-            : Name + " not ready after " + (timeoutMilliseconds / 1000) + " s";
+        error = Name + " not ready after " + (timeoutMilliseconds / 1000) + " s";
         return false;
+    }
+
+    internal static string EarlyExit(string name, int code)
+    {
+        string reason = "启动时退出";
+        if (name == "radio")
+        {
+            // Match run() in src/radio_usb/main.cpp. Do not assume that
+            // successful WinUSB binding also guarantees a libusb open.
+            switch (code)
+            {
+                case 0: reason = "收到停止请求"; break;
+                case 1: reason = "Windows 套接字或 libusb 初始化失败"; break;
+                case 2: reason = "无法打开 RTL8821CU 或启动参数无效"; break;
+                case 3: reason = "无法占用或复位 USB 接口"; break;
+                case 4: reason = "无法创建网卡驱动实例"; break;
+                case 5: reason = "网卡初始化失败"; break;
+                case 6: reason = "无法创建本地监听，请检查端口 47900"; break;
+            }
+        }
+        string value = code < 0 ? "0x" + code.ToString("X8") : code.ToString();
+        return name + " " + reason + "（退出码 " + value + "）。详见「打开日志」中的 " + name + ".log";
     }
 
     public void Stop(int waitMilliseconds)
@@ -1546,7 +1572,6 @@ internal sealed partial class TrayApp : ApplicationContext
         Application.Idle += CaptureContext;
         StartWatcher();
         StartBackends();
-        StartFirstRunCheck();
         OfferAutostartOnce();
         StartBeacon();
 
@@ -2385,37 +2410,13 @@ internal sealed partial class TrayApp : ApplicationContext
         }
     }
 
-    /// <summary>
-    /// First run on a fresh machine: the Wi-Fi interface is still on the Realtek
-    /// driver, so libusb cannot open it and the chain would fail with
-    /// "no device". Ask once, install with a single UAC prompt, then restart.
-    /// </summary>
-    private void StartFirstRunCheck()
-    {
-        var timer = new System.Windows.Forms.Timer { Interval = 4000 };
-        timer.Tick += delegate
-        {
-            timer.Stop();
-            timer.Dispose();
-            RadioBinding.Device device;
-            int query = RadioBinding.Inspect(DriverLog, out device);
-            if (query != 0)
-            {
-                _icon.ShowBalloonTip(6000, _icon.Text, DriverMessage(query), ToolTipIcon.Warning);
-                return;
-            }
-            if (!device.Ready) InstallDriver();
-        };
-        timer.Start();
-    }
-
     private static string DriverMessage(int code)
     {
         switch (code)
         {
             case RadioBinding.Missing: return "未找到 RTL8821CU 的 MI_02 接口。请直插网卡后重试。";
             case RadioBinding.Multiple: return "检测到多张同型号网卡，请只保留要切换的那一张。";
-            case RadioBinding.NeedsChoice: return "驱动包已添加，但 MI_02 仍未使用 WinUSB。请检查设备管理器中的驱动。";
+            case RadioBinding.NeedsChoice: return "MI_02 尚未使用 WinUSB。请从托盘选择「安装驱动（首次使用）」。";
             case RadioBinding.Restart: return "Windows 要求重启电脑才能完成驱动切换。请保存工作后重启。";
             case RadioBinding.Unhealthy: return "MI_02 已使用 WinUSB，但设备报告异常。请检查日志中的 problem 编号。";
             case RadioBinding.InvalidPackage: return "驱动文件缺失或不匹配。请重新解压完整的同版本压缩包。";
@@ -2426,11 +2427,17 @@ internal sealed partial class TrayApp : ApplicationContext
 
     private void InstallDriver()
     {
+        if (_exiting) return;
+        if (ChangeInProgress)
+        {
+            _icon.ShowBalloonTip(4000, _icon.Text, "正在启动或重启后端，请稍后再试。", ToolTipIcon.Info);
+            return;
+        }
         RadioBinding.Device device;
         int query = RadioBinding.Inspect(DriverLog, out device);
-        if (query != 0 || device.Problem == 14 || (device.IsWinUsb && !device.Ready))
+        int status = RadioBinding.BindingStatus(query, device);
+        if (status != 0 && status != RadioBinding.NeedsChoice)
         {
-            int status = query != 0 ? query : device.Problem == 14 ? RadioBinding.Restart : RadioBinding.Unhealthy;
             MessageBox.Show(DriverMessage(status) + "\n" + DriverLog, "DropBridge");
             return;
         }
@@ -2497,12 +2504,14 @@ internal sealed partial class TrayApp : ApplicationContext
             // A start the user asked for gets a fresh automatic-restart budget.
             _failures = 0;
             _receiverRestarts = 0;
+            _gaveUp = false;
         }
         _status.Text = automatic ? "状态：正在重启后端…" : "状态：启动中…";
         var worker = new Thread(delegate()
         {
             bool attempted = false;
             bool started = false;
+            int binding = 0;
             string error = null;
             try
             {
@@ -2525,7 +2534,15 @@ internal sealed partial class TrayApp : ApplicationContext
                 {
                     attempted = true;
                     _supervisor.StopAll();
-                    started = _supervisor.StartAll(180, out error);
+                    // Probe on this worker before launching radio. A delayed
+                    // first-run timer used to race the retry worker and UAC.
+                    RadioBinding.Device device;
+                    int query = RadioBinding.Inspect(DriverLog, out device);
+                    binding = RadioBinding.BindingStatus(query, device);
+                    _supervisor.Log("MI_02 check=" + binding + (device == null ? "" :
+                        " service=" + device.Service + " inf=" + device.Inf + " problem=" + device.Problem));
+                    if (binding == 0 && !_exiting)
+                        started = _supervisor.StartAll(180, out error);
                 }
             }
             catch (Exception problem)
@@ -2543,7 +2560,21 @@ internal sealed partial class TrayApp : ApplicationContext
             Ui(delegate
             {
                 if (_exiting) return;
-                if (started)
+                if (binding != 0)
+                {
+                    _supervisor.LastError = DriverMessage(binding);
+                    _status.Text = binding == RadioBinding.NeedsChoice ?
+                        "状态：等待安装 WinUSB 驱动" : "状态：网卡未就绪";
+                    if (!automatic && binding == RadioBinding.NeedsChoice)
+                        InstallDriver();
+                    else
+                        _icon.ShowBalloonTip(7000, _icon.Text, _supervisor.LastError, ToolTipIcon.Warning);
+                    // Allow transient disconnects to recover. Never retry
+                    // while waiting for a driver decision or a reboot.
+                    if (binding == RadioBinding.Missing || binding == RadioBinding.QueryFailed)
+                        RequestStart(true);
+                }
+                else if (started)
                 {
                     _reportedExit = false;
                     _gaveUp = false;
@@ -2766,6 +2797,8 @@ internal sealed partial class TrayApp : ApplicationContext
     {
         var text = new StringBuilder();
         text.AppendLine("DropBridge diagnostics");
+        text.AppendLine("version: " + GitHubUpdate.CurrentTag);
+        text.AppendLine("last error: " + _supervisor.LastError);
         text.AppendLine("time: " + DateTime.Now.ToString("o"));
         text.AppendLine("exe: " + Application.ExecutablePath);
         text.AppendLine("root: " + _supervisor.Root);

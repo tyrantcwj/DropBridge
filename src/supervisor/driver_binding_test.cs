@@ -11,9 +11,14 @@ internal static class DriverBindingTest
 
     public static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--simulate-radio-exit") return 3;
         string hw = RadioBinding.HardwareId;
         string id = hw + @"\test&0&0002";
         var device = new RadioBinding.Device { Id = id, Service = "RtlWlanu", Problem = 0 };
+        Check(RadioBinding.BindingStatus(0, device) == RadioBinding.NeedsChoice, "wait for driver before launch");
+        Check(RadioBinding.BindingStatus(RadioBinding.Missing, null) == RadioBinding.Missing, "missing at launch");
+        Check(RadioBinding.BindingStatus(RadioBinding.Multiple, null) == RadioBinding.Multiple, "ambiguous at launch");
+        Check(RadioBinding.BindingStatus(0, null) == RadioBinding.QueryFailed, "no device snapshot");
         Check(RadioBinding.Target(id, new[] { hw.ToLowerInvariant() }), "exact id");
         Check(!RadioBinding.Target(id.Replace("MI_02", "MI_00"), new[] { hw }), "never Bluetooth");
         Check(!RadioBinding.Target(id, new[] { hw + "0" }), "never prefix matches");
@@ -26,11 +31,14 @@ internal static class DriverBindingTest
         Check(RadioBinding.Decide(259, 0, device, id + "2") == RadioBinding.QueryFailed, "device changed");
         Check(RadioBinding.Decide(3010, 0, device, id) == RadioBinding.Restart, "restart required");
         device.Service = "WINUSB";
+        Check(RadioBinding.BindingStatus(0, device) == 0, "ready to launch");
         Check(RadioBinding.Decide(259, 0, device, id) == 0, "259 but healthy");
         Check(RadioBinding.Decide(0, 0, device, id) == 0, "healthy");
         device.Problem = 10;
+        Check(RadioBinding.BindingStatus(0, device) == RadioBinding.Unhealthy, "device unavailable at launch");
         Check(RadioBinding.Decide(0, 0, device, id) == RadioBinding.Unhealthy, "failed to start");
         device.Problem = 14;
+        Check(RadioBinding.BindingStatus(0, device) == RadioBinding.Restart, "restart before launch");
         Check(RadioBinding.Decide(259, 0, device, id) == RadioBinding.Restart, "device restart");
         foreach (string name in new[] { "airbridge-winusb.inf", "airbridge-winusb.cat", "dropbridge-driver.cer" })
         {
@@ -42,6 +50,17 @@ internal static class DriverBindingTest
             throw new Exception("modified driver file accepted: " + name);
         }
         Console.WriteLine("PASS MI_02 identity, 259 decisions, reboot, status and driver file checks");
+        string exe = typeof(DriverBindingTest).Assembly.Location;
+        var child = new Child("radio", exe, "--simulate-radio-exit", null,
+            Path.GetDirectoryName(exe), "never ready", new LogSink(Path.GetTempPath(), false));
+        string error;
+        Check(child.Start(out error), "launch exit fixture");
+        Check(!child.WaitReady(5000, out error) && error.Contains("3") &&
+            error.Contains("USB") && error.Contains("radio.log"), "early exit diagnostic");
+        Check(Child.EarlyExit("radio", 6).Contains("47900"), "local listener failure");
+        Check(Child.EarlyExit("radio", -1).Contains("0xFFFFFFFF"), "native exit status");
+        Check(!Child.EarlyExit("netd", 3).Contains("USB"), "radio-only translation");
+        Console.WriteLine("PASS radio startup gate and simulated process exit");
         return 0;
     }
 }

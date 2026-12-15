@@ -133,15 +133,22 @@ internal static partial class RadioBinding
         finally { foreach (var file in handles) file.Dispose(); }
     }
 
+    internal static int BindingStatus(int query, Device device)
+    {
+        if (query != 0) return query;
+        if (device == null) return QueryFailed;
+        if (device.Problem == 14) return Restart;
+        if (!device.IsWinUsb) return NeedsChoice;
+        return device.Ready ? 0 : Unhealthy;
+    }
+
     internal static int Decide(int code, int query, Device device, string expected)
     {
         if (code == RebootRequired || code == 1641) return Restart;
         if (code != 0 && code != NoMoreItems) return 1;
         if (query != 0) return query;
         if (device == null || !String.Equals(device.Id, expected, StringComparison.OrdinalIgnoreCase)) return QueryFailed;
-        if (device.Problem == 14) return Restart;
-        if (device.IsWinUsb) return device.Ready ? 0 : Unhealthy;
-        return NeedsChoice;
+        return BindingStatus(query, device);
     }
 
     [DllImport("newdev.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]

@@ -1,5 +1,11 @@
 # 工作记录 / 下一位 Agent 交接
 
+## 2026-12-15：Q79 托盘启动顺序
+
+- 用户 v0.2.1 日志在 14:59:03 与 14:59:05 记录 radio 启动失败，14:59:10 仍绑定 RtlWlanu。14:59:13 明确选择成功，随后 WINUSB、problem=0、无需重启。最后一次失败与新启动记录同在 14:59:13.640；15:00:04 接收端就绪。原有 4 秒定时检查晚于无线启动，可能导致初次失败提示并与安装并发，缺早期 radio.log，未判定各次准确退出码。
+- v0.2.2 本地改为在启动工作线程先复查 MI_02，未绑定时等待用户确认，需重启、多个目标或设备异常时停止启动。记录服务及问题码，提前退出显示对应阶段和退出码。未改网卡或驱动包。
+- 本机 Build-Supervisor.ps1 -Test、模拟 radio 退出码 3、tools/check_project.py、回环 TLS 接收测试通过。以上用户现场记录属于 v0.2.1，本版未启动无线或验证手机发现。
+
 ## 2026-12-15：Q78 发布 v0.2.1 并验证在线更新
 
 - 按用户要求将 codex/driver-package 分支及 v0.2.1 标签推至 tyrantcwj/DropBridge 的 9090f21，main 未改。发布正式版 https://github.com/tyrantcwj/DropBridge/releases/tag/v0.2.1 ，GitHub latest 已指向该版本。附件为 DropBridge-portable.zip、SHA256SUMS.txt、VERSION.txt。ZIP 共 22,296,815 字节，SHA-256 为 7b4579ed6fe8bf8665a5b092e31f101d030218d4ba2dbe689914174b607c46c6。

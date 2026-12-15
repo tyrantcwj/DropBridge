@@ -107,6 +107,7 @@
 | Q76 | 便携版 GitHub 更新 | ✅ v0.2.0 支持后台提示与手动确认更新。真实查询当前无正式版，下载链路单独验证，隔离升级及模拟重启连续 3 次通过，回滚测试通过。待 fork 发布新版后实测完整在线升级 | WORK_LOG.md 2026-12-15、src/supervisor/update_test.cs |
 | Q77 | 安装返回 259 后复查并提供 WinUSB 选择 | ✅ v0.2.1 已完成源码、编译和离线测试。仅在用户确认后为唯一匹配的 MI_02 指定驱动。本机未见目标设备，实际切换与恢复待验证 | WORK_LOG.md 2026-12-15、src/supervisor/driver_binding_test.cs |
 | Q78 | 推送并发布 v0.2.1 | ✅ 已按用户要求推送分支和标签，正式版附件摘要一致。v0.2.0 实际查询、下载和短目录暂存自检通过，深目录有路径长度限制。未替换运行中的程序 | [发布页](https://github.com/tyrantcwj/DropBridge/releases/tag/v0.2.1)、WORK_LOG.md 2026-12-15 |
+| Q79 | 驱动就绪后再启动无线后端 | ✅ 用户日志证实 v0.2.1 已绑定 WINUSB，后台后续就绪。修正首次启动顺序并显示退出码，离线测试通过。手机发现问题单独跟进 | WORK_LOG.md 2026-12-15、src/supervisor/driver_binding_test.cs |
 
 | Q50 | 迁移环境后完整本机编译与打包 | ✅ 2026-10-30：恢复锁定上游与依赖，MSVC 2026 构建 radio/netd/托盘，MinGW 构建 IPC awdld；生成 portable ZIP、headless ZIP 与单文件 EXE，两种布局 `--check` exit 0。radio 2/2、AWDL 5 个测试程序、托盘 3 项、分析器 10/10 通过；netd 6/7，IPC 测试 15 秒及独立 90 秒均超时，未解决。lwIP 使用 2.2.1，区别于历史文档中的 2.2.2；不是旧包逐字节重建。未启动无线或测试手机 | `evidence/compile-windows-2026-10-30.log`、`build/*-build*.log` |
 
