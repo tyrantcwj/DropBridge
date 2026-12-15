@@ -1,5 +1,11 @@
 # 工作记录 / 下一位 Agent 交接
 
+## 2026-12-15：Q75 合并原版 Windows 兼容性更新
+
+- 合入 MIT 同源仓库 7829fb2，保留右键发送、接收完成事件、自动打开目录和原有驱动签名校验，在暂存后追加上游校验。上游 Q71–73 和 evidence 下 11 月 17 日的硬件记录属于上游作者。用户反馈原版仍不可用，缺本次安装失败日志，原因待查。
+- 本机 VS 18 2026（Build-Radio 增加可选 Generator）、lwIP 77dcd25a、锁定的 devourer 与 WinAWDL、MinGW 编译 radio/bridge/netd/awdld，沿用之前的嵌入式 Python。内部 TCP 改为 47900/47901，保留发送端口 8772。radio CTest 2/2，netd CTest 7/7，托盘测试与 PerMonitorV2 清单验证通过。构建记录在本地 build/radio.log、netd-build.log、awdl.log 与各自的 Testing 目录。
+- 便携包 --check exit 0，ZIP CRC 正常，setup/driver 三文件与自动打开版逐字节相同。未运行驱动安装、无线或 Apple 实机传输，未实测缩放和系统通知。
+
 ## 2026-11-15：接收完成后打开文件夹
 
 - 接收端在整批文件保存完成后从 stdout 发出一次固定信号。托盘打开该接收进程实际使用的目录，默认开启，可通过托盘菜单关闭。
@@ -32,6 +38,30 @@
 - 原项目 `v0.1.0-internal.1` ZIP 内的 INF 有 39 个 CRLF，SHA-1 为 `e54610e9d610fd17f4a94b38940bfb19e356226e`；CAT 记录的是仓库 LF 版本的 `d715e4ea3912d32b361b95624c3e9ef2396d9f9e`。把旧包 INF 转回 LF 后与仓库文件逐字节一致，旧包 CAT 和 CER 也与仓库一致。
 - 修复包只替换这一个条目。351 个 ZIP 条目及 CRC 均已校验。SignTool 证实旧 INF 不在目录，仓库 INF 在目录；签名验证器也验证了 CAT 签名与 CER 匹配，无需导入证书。Windows 上用发布包的原始后端产物离线执行便携、headless 和 SFX 三条打包路径，并校验便携 ZIP、SFX 载荷内的驱动。托盘编译和离线测试通过。
 - 新增打包前校验。未安装驱动、未启动射频；本机未检测到目标 USB 接口。
+
+## 2026-11-17：RTL8821CU 驱动部署与当前 HEAD 复编译
+
+- `0BDA:C820` 的 MI_02 从 `RtlWlanu` 切换为 `WINUSB`（`oem46.inf`），MI_00 蓝牙保持 `BTHUSB` 正常；切换前已把 Realtek 驱动导出到本地 `build/driver-backup`，不纳入 Git。
+- 恢复 `sources.lock.json` 五个锁定上游、lwIP `77dcd25a`、Python 3.12.10 与记录的 Python 包版本；应用项目补丁后成功编译 radio、awdld、netd 与托盘。
+- 修复两处构建工具兼容性：托盘使用标准 .NET 4.8 引用程序集且不把引号作为参数内容传给 `csc`；radio 不再强制 pkgconf 的 MSVC `/I` 语法，避免 CMake 将其当目录名。
+- radio 离线测试 2/2、托盘测试 3/3 通过；netd 2/7 通过，另 5 项因 Hyper-V 将 TCP 49781–49880 设为排除范围而无法监听 49877。未获网络配置变更授权，未调整该范围。
+- 生成 `dist/DropBridge-portable.zip`（26.1 MB），解包布局 `DropBridge.exe --check` exit 0。尚未初始化网卡、发射 AWDL 帧或做真实文件传输。
+- 用户授权后未修改 Hyper-V/HNS，而是把内部 radio/netd 端口迁移到未排除且空闲的 49900/49901；同步更新运行代码、补丁源、监管、测试与现行文档。迁移后 radio 2/2、托盘 3/3、netd 7/7 全部通过。
+- 新包以 `--auto-exit 180` 做真机启动：RTL8821CU 固件 11.7 ms 就绪，约 42 s 后六进程及 TCP 49900/49901/8771、UDP 15353 全部就绪；beacon `advertising`，receiver `receiving as DropBridge`，AWDL 自身成为主控并持续发射，最终 tx=3524/failed=0。环境中未出现 Apple peer（peers 0），未验证发现与传输。自动退出后无进程/端口残留，radio `shutdown: done`/exit 0，MI_00/MI_02 均保持正常。
+- 同次启动暴露通知注册问题：`register.ps1` 报 `shortcut does not carry the AppUserModelID`；不影响接收数据面，需单独复现和修复/issue 评估。
+
+## 2026-11-17：修复通知快捷方式 AUMID 注册误报
+
+- 根因是 `register.ps1` 把结构化二进制 `.lnk` 整体按 UTF-16 解码并搜索 AUMID；属性不保证以这种形式落盘，因此 `IPropertyStore` 已写入后仍可能误报失败。
+- 删除原始字节扫描；COM 接口对 `SetValue` / `Commit` 使用 `PreserveSig` 并检查 HRESULT，真正失败时返回非零。
+- 当前便携路径连续注册两次均 exit 0；AUMID 注册表、`dropbridge://` 协议和开始菜单快捷方式均存在。草稿已整理，暂未发布 GitHub issue。
+
+## 2026-11-17：默认高分屏支持
+
+- supervisor 新增嵌入式 Windows manifest：Windows 10/11 使用 `PerMonitorV2`，旧版本通过 `true/pm` 回退；不再依赖系统对 DPI 不感知进程的位图拉伸。
+- 设备名称对话框明确使用 `AutoScaleMode.Dpi`；托盘图标仍按物理 `SM_CXSMICON` 选择 ICO 帧，保留既有清晰度处理。
+- `Build-Supervisor.ps1 -Test` 用 Windows SDK `mt.exe` 从成品 EXE 提取 manifest，断言两个 DPI 声明存在；原信道、托盘图标、设置测试全部通过。
+- 本机 175% 缩放下新包完整启动，六进程和 TCP 49900/49901/8771、UDP 15353 齐全；90 s 自动退出无残留，radio `shutdown: done`/exit 0。
 
 ## 2026-11-10：新增发布前核对清单
 
@@ -1314,3 +1344,27 @@ adio/queue；三轮未崩，但更干净的做法是让 RX transfer 可取消（
 - README 阅读入口加入该文档；`tools/check_project.py` 的必需清单同步。
 - 当前实测：最好 1121 KB/s（29.46 MB / 26.26 s）；社交时隙 + 快切后起步 930 帧/s，随后因射频退化中断；1 小时常驻采样无泄漏（AirBridge32 33–37 MB 工作集 / ~421 句柄）。
 - 蓝牙接口仍是 Error（软件 USB 复位造成），需重启系统恢复，不影响 AirDrop。
+
+## 2026-11-16：打包期校验驱动包签名完整性（修 v0.1.0-internal.1 的 CRLF 事故）
+
+- 用户机器（干净 Windows、autocrlf 环境）首次运行驱动自动安装失败：`pnputil /add-driver` 报「文件的哈希值不在指定的目录文件中」。排查：发布包内 `setup\driver\airbridge-winusb.inf` 是 CRLF（SHA-1 `e54610e9…`），而 cat 签名覆盖的是 LF 字节（`d715e4ea3912d32b361b95624c3e9ef2396d9f9e`）；`.gitattributes` 的 `packaging/driver/*.inf -text` 是 Q70 才加的，发布包出自修复前的旧工作树，RELEASE_CHECKLIST 对应检查项也未勾选。
+- 修复：新增 `tools/Assert-DriverPackage.ps1`——把 INF 的 SHA-1 与 cat 内嵌的 CTL 成员哈希逐字节比对（makecat 把成员哈希以裸 20 字节存在 CTL 里），不依赖 signtool/WDK/证书存储，PS 5.1 与 7 均可跑；`Package-Distributable.ps1` 与 `Package-Headless.ps1` 在 staging 驱动文件后立即调用它，哈希不符直接 throw，坏包出不了厂。
+- 验证：三个脚本语法解析通过；对仓库内 `packaging\driver`（LF）返回 OK 且打印 `d715e4ea…`；对人工构造的 CRLF 副本（即发布包里的坏文件，`e54610e9…`）正确抛错拦截。
+- 用户侧临时解法（已执行）：用仓库 LF 版 inf 覆盖发布包内 CRLF 版后重试安装。
+- 教训：RELEASE_CHECKLIST 里「autocrlf 克隆下 inf 哈希不变」一项必须勾选后再发包；本次把该校验从"人肉清单"变成"打包脚本硬失败"。
+
+## 2026-11-29：发布 v0.1.0-internal.2（驱动包修补版）
+
+- 起因：internal.1 包内 INF 是 CRLF，与 cat 签名不符（#2、#5），首次安装必然失败。#3 修了打包脚本，但已发布的包仍是坏的。
+- 做法：没有重新编译。在 internal.1 的 `DropBridge-portable.zip` 内只替换 `DropBridge\setup\driver\airbridge-winusb.inf` 为仓库 LF 原版（1093 字节，SHA-1 `d715e4ea…`），其余 350 个条目逐字节、时间戳均与原包一致；`.cat`/`.cer` 与仓库一致，签名证书未变。二进制仍是 `68519f5` 的构建；`68519f5..6d9bfcf` 只有文档与打包脚本改动，无运行时代码变化。标签打在 `6d9bfcf`。
+- 验证：新包内 INF 的 SHA-1 存在于 cat 中；上传后重新下载，`SHA256SUMS.txt` 校验通过（zip `4adbd313…cdcf03`）。
+- 未验证：没有在 Windows 真机上用新包跑一次 pnputil 安装（理论上与 #3 作者手动替换 inf 后的成功路径相同）。
+- 同步：internal.1 发布说明顶部加了指向 internal.2 的警告；#2 已关闭。
+
+## 2026-11-29：合入 Yuuenn 的 Windows 兼容修复（#6–#10），端口与恢复文档
+
+- cherry-pick Yuuenn/DropBridge 的 5 个提交（dd5158b、1291d3e、6999edd、fe46c8e、44fb57c），保留作者：WPF 用 .NET 4.8 引用程序集（#6）、去掉 `--msvc-syntax`（#7）、内部端口迁移（#8）、register.ps1 去掉误报并检查 HRESULT（#9）、PerMonitorV2 manifest（#10）。逐个看过代码 diff：`RealScale()` 已无调用方；旧端口在代码中无残留。
+- 后续调整：端口从 49900/49901 改到 47900/47901，移出动态范围（49152–65535），Hyper-V 不会动态排除；manifest 补回 csc 默认带的 `asInvoker`。
+- README 新增「安装前须知」和「恢复网卡原来的驱动」（#11）：打包版通过 pnputil 把驱动包装进驱动库，回滚必须 `pnputil /delete-driver … /uninstall` 删除驱动包再扫描；BINDING_RUNBOOK 第 5 节补注。
+- **未验证**：本轮在 Linux 上完成，没有在 Windows 上编译或跑测试。下次在 Windows 上需要跑 `Build-Radio.ps1`、`Build-Awdl.ps1`、`Build-Supervisor.ps1 -Test`、netd 的 ctest，以及一次真机启动（确认 47900/47901/8771/15353 都在监听），恢复驱动的步骤也要在有卡的机器上实测一次。
+- 这些改动在下一次正式编译前不会进入发布包（v0.1.0-internal.2 仍是 68519f5 的二进制）。

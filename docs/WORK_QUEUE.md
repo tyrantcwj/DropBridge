@@ -21,6 +21,9 @@
 
 | ID | 事项 | 依赖 | 完成判据 | 状态 | 证据 |
 | --- | --- | --- | --- | --- | --- |
+| 上游 Q71 | 本机部署当前 HEAD | Q68–Q70 | MI_02 绑定 WinUSB；当前源码完整构建、离线测试、打包自检；真机启动与文件传输另记 | 🔜 2026-11-17：MI_02 已绑定 WinUSB，MI_00 蓝牙正常，Realtek 驱动已本地备份；Hyper-V 排除 TCP 49781–49880，上游当时实测 49900/49901，后改为 47900/47901，未修改系统网络配置。radio 2/2、托盘 3/3、netd 7/7、发布包 `--check` 通过；真机 180 s 启动中固件/四端口/六进程/AWDL 主控/beacon/receiver 均就绪，tx=3524、failed=0，自动退出无残留且 USB/蓝牙仍正常。未出现 Apple peer，发现与真实文件传输待测；另见通知快捷方式注册失败 | `evidence/deploy-2026-11-17.md`、`dist/DropBridge/data/logs/20261117-143450/`（本地） |
+| 上游 Q72 | 修复通知快捷方式 AUMID 注册误报 | Q62 | 注册脚本连续运行两次均成功；应用身份、协议与快捷方式正确 | ✅ 2026-11-17：删除对 `.lnk` 原始字节的 UTF-16 搜索，改为检查 `IPropertyStore.SetValue` / `Commit` HRESULT；当前便携路径连续注册两次 exit 0，注册表与快捷方式存在。Toast 横幅显示仍属独立端到端范围 | `evidence/issue-draft-shortcut-aumid-2026-11-17.md` |
+| 上游 Q73 | 默认高分屏支持 | Q59/Q61 | EXE 声明 PerMonitorV2；可见窗体按 DPI 缩放；高缩放启动与退出不回归 | ✅ 2026-11-17：新增 supervisor manifest，默认 `PerMonitorV2`、旧系统 `true/pm` 回退；设备名称对话框设 `AutoScaleMode.Dpi`；构建测试用 SDK `mt.exe` 从 EXE 提取并验证 manifest。175% 缩放本机启动后六进程/四端口齐全，90 s 自动退出无残留、radio exit 0 | `evidence/hidpi-permonitorv2-2026-11-17.md` |
 | Q1 | receiver 离线吞吐台 | 无 | 20 MB 三次，给出 Python/TLS/zlib 侧 MB/s 上限与结论 | ✅ 2026-10-27：compressed 228 MB/s、stored 278 MB/s，非瓶颈 | `evidence/bench-receiver.md` |
 | Q2 | 身份证书去掉外部 openssl | 无 | 无 Git/OpenSSL 的 PATH 下能生成证书并 `/Discover` 200 | ✅ 2026-10-27：cryptography 进程内生成，openssl 仅回退 | `evidence/identity-no-openssl.log` |
 | Q3 | 无壳手动链路脚本 | 写脚本无依赖；**跑需授权** | 一键起停、日志分离、退出无残留 | 🔜 脚本与无壳包完成（dry-run、端口冲突、打包后路径均验证）；`-Run` 待授权 | `tools/Start-Chain.ps1`、`tools/Package-Headless.ps1` |
@@ -100,6 +103,7 @@
 | Q72 | iPhone 保持「仅限联系人」时从 Windows 取件 | 🔜 已接入已有 SMB 共享。离线验证共享枚举、并发同名复制、内容一致及 WinForms 提示。原生 AirDrop 仍缺可在 Windows 使用的公开身份签发接口。iPhone 真机取件待验证 | README.md、WORK_LOG.md 2026-11-14 |
 | Q73 | Windows 直发，iPhone「仅限联系人」弹出原生接收框 | ⛔ 现有 DropBridge 缺 iPhone 认可的发送身份。已复核投送码、Quick Share 和已公布的互通接口。待公开身份签发或配对接口 | [发送诊断](SEND_PATH.md#原生-airdrop仅限联系人复核2026-11-14) |
 | Q74 | 收到投送后打开接收文件夹 | ✅ 每批成功保存后默认打开实际接收目录，托盘可关闭。本机 TLS 测试验证多文件只发一次事件、损坏归档和手动复制不发事件。真机待验 | WORK_LOG.md 2026-11-15 |
+| Q75 | 合并原版 7829fb2 | ✅ 本机重新构建四个后端程序与托盘。radio 2/2、netd 7/7、托盘 3 项及 DPI、双重驱动校验、便携包自检通过。未测试硬件 | WORK_LOG.md 2026-12-15 |
 
 | Q50 | 迁移环境后完整本机编译与打包 | ✅ 2026-10-30：恢复锁定上游与依赖，MSVC 2026 构建 radio/netd/托盘，MinGW 构建 IPC awdld；生成 portable ZIP、headless ZIP 与单文件 EXE，两种布局 `--check` exit 0。radio 2/2、AWDL 5 个测试程序、托盘 3 项、分析器 10/10 通过；netd 6/7，IPC 测试 15 秒及独立 90 秒均超时，未解决。lwIP 使用 2.2.1，区别于历史文档中的 2.2.2；不是旧包逐字节重建。未启动无线或测试手机 | `evidence/compile-windows-2026-10-30.log`、`build/*-build*.log` |
 

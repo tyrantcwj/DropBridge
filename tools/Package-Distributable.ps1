@@ -138,6 +138,7 @@ New-Item -ItemType Directory -Force (Join-Path $stage 'setup\driver') | Out-Null
 foreach ($name in 'airbridge-winusb.inf', 'airbridge-winusb.cat', 'dropbridge-driver.cer') {
     Copy-Item -LiteralPath (Join-Path $driverSource $name) -Destination (Join-Path $stage 'setup\driver') -Force
 }
+& (Join-Path $PSScriptRoot 'Assert-DriverPackage.ps1') -DriverDir (Join-Path $stage 'setup\driver')
 
 $commit = (& git rev-parse --short HEAD 2>$null)
 if (-not $commit) { $commit = 'unknown' }

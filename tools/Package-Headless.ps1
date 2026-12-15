@@ -89,6 +89,7 @@ New-Item -ItemType Directory -Force (Join-Path $stage 'setup\driver') | Out-Null
 foreach ($name in 'airbridge-winusb.inf', 'airbridge-winusb.cat', 'dropbridge-driver.cer') {
     Copy-Item -LiteralPath (Join-Path $driverSource $name) -Destination (Join-Path $stage 'setup\driver') -Force
 }
+& (Join-Path $PSScriptRoot 'Assert-DriverPackage.ps1') -DriverDir (Join-Path $stage 'setup\driver')
 Copy-Item (Join-Path $root 'tools\Start-Chain.ps1') (Join-Path $stage 'tools') -Force
 # Q62: notification helpers, used by the tray in the single-file payload too.
 foreach ($helper in 'toast.ps1', 'register.ps1') {

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([string]$Generator = 'Visual Studio 17 2022')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 & (Join-Path $PSScriptRoot 'Prepare-Devourer.ps1')
@@ -21,10 +21,9 @@ function Find-CMake {
 $cmake = Find-CMake
 $vcpkg = Join-Path $root 'build\deps\vcpkg'
 & $cmake -S (Join-Path $root 'src\radio_usb') -B (Join-Path $root 'build\radio_usb') `
-    -G 'Visual Studio 17 2022' -A x64 `
+    -G $Generator -A x64 `
     "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake" `
-    "-DPKG_CONFIG_EXECUTABLE=$vcpkg\installed\x64-windows\tools\pkgconf\pkgconf.exe" `
-    '-DPKG_CONFIG_ARGN=--msvc-syntax'
+    "-DPKG_CONFIG_EXECUTABLE=$vcpkg\installed\x64-windows\tools\pkgconf\pkgconf.exe"
 if ($LASTEXITCODE -ne 0) { throw 'radio configure failed' }
 & $cmake --build (Join-Path $root 'build\radio_usb') --config Release --parallel 8 `
     --target airbridge_radio radio_pipe_bridge peer_telemetry_test channel_completion_test
