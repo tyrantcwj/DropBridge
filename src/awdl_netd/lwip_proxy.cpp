@@ -123,6 +123,7 @@ void proxy_connection(int lwip_fd, tcp_diag::Key key) {
 int g_mdns_fd = -1;
 intptr_t g_mdns_local = -1;
 std::mutex g_peer_mu;
+std::atomic<unsigned> g_announcements{0}, g_questions{0}, g_routed_questions{0}, g_mdns_errors{0};
 uint32_t g_peer_ip = 0;
 uint16_t g_peer_port = 0;
 bool g_have_peer = false;
@@ -165,13 +166,16 @@ void mdns_from_local() {
         const bool query = mdns_is_query(buffer, n);
         {
             std::lock_guard<std::mutex> lock(g_peer_mu);
-            g_peer_ip = ip;
-            g_peer_port = port;
-            g_have_peer = true;
             if (query) {
                 g_querier_ip = ip;
                 g_querier_port = port;
                 g_have_querier = true;
+            } else {
+                // A transient sender search must never replace the receiver
+                // as the destination for incoming discovery questions.
+                g_peer_ip = ip;
+                g_peer_port = port;
+                g_have_peer = true;
             }
         }
         if (mdns_debug()) {
@@ -184,6 +188,8 @@ void mdns_from_local() {
         inet_pton(AF_INET6, "ff02::fb", &dst.sin6_addr);
         const int sent = lwip_sendto(g_mdns_fd, buffer, static_cast<size_t>(n), 0,
                                      reinterpret_cast<sockaddr *>(&dst), sizeof(dst));
+        if (sent != n) ++g_mdns_errors;
+        else if (!query) ++g_announcements;
         if (mdns_debug() && sent < 0) {
             std::fprintf(stderr, "awdl_netd: mdns sendto failed errno=%d\n", errno);
         }
@@ -230,8 +236,10 @@ void mdns_from_awdl() {
             }
             std::fprintf(stderr, "awdl_netd: mdns hex %s\n", hex);
         }
+        if (!answer) ++g_questions;
         if (!routed) continue;
-        local_udp_send(g_mdns_local, buffer, n, ip, port);
+        if (local_udp_send(g_mdns_local, buffer, n, ip, port) != n) ++g_mdns_errors;
+        else if (!answer) ++g_routed_questions;
     }
 }
 
@@ -443,6 +451,11 @@ extern "C" void awdl_netd_start_tcp_proxy() {
             std::thread(proxy_connection, fd, key).detach();
         }
     }).detach();
+}
+
+extern "C" void awdl_netd_print_mdns_stats() {
+    std::fprintf(stderr, "awdl_netd: mdns announcements=%u queries=%u routed=%u errors=%u\n",
+                 g_announcements.load(), g_questions.load(), g_routed_questions.load(), g_mdns_errors.load());
 }
 
 extern "C" bool awdl_netd_start_mdns_proxy() {

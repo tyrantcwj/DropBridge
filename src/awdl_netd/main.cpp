@@ -30,6 +30,7 @@ extern "C" {
 extern "C" void awdl_netd_start_tcp_proxy();
 extern "C" void awdl_netd_start_outbound_proxy(int port);
 extern "C" bool awdl_netd_start_mdns_proxy();
+extern "C" void awdl_netd_print_mdns_stats();
 extern "C" void awdl_netd_start_native_mdns(const uint8_t address[16],
                                              uint8_t ifindex);
 
@@ -69,6 +70,9 @@ void print_stats() {
         g_stats.input_retry.load(),
         g_stats.tx_frames.load(), g_stats.tx_bytes.load(), g_stats.tx_fail.load());
     tcp_diag::print();
+#ifndef AIRBRIDGE_NETD_TEST
+    if (std::getenv("AWDL_NETD_MDNS_PROXY")) awdl_netd_print_mdns_stats();
+#endif
 }
 
 void ipc_failed(const char *operation, int error) {
