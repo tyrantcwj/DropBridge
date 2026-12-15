@@ -109,6 +109,7 @@
 | Q78 | 推送并发布 v0.2.1 | ✅ 已按用户要求推送分支和标签，正式版附件摘要一致。v0.2.0 实际查询、下载和短目录暂存自检通过，深目录有路径长度限制。未替换运行中的程序 | [发布页](https://github.com/tyrantcwj/DropBridge/releases/tag/v0.2.1)、WORK_LOG.md 2026-12-15 |
 | Q79 | 驱动就绪后再启动无线后端 | ✅ 用户日志证实 v0.2.1 已绑定 WINUSB，后台后续就绪。修正首次启动顺序并显示退出码，离线测试通过。手机发现问题单独跟进 | WORK_LOG.md 2026-12-15、src/supervisor/driver_binding_test.cs |
 | Q80 | 分离 mDNS 发送搜索与接收公告的本地端口 | ✅ 已在 v0.2.1 复现搜索期间来问的查询被错误转发。修正后 netd 8 项离线测试通过，真机发现待验 | WORK_LOG.md 2026-12-15 |
+| Q81 | 提供固定信道发现兼容模式 | ✅ 托盘可选择固定主信道并关闭 TCP 合并，配置持久化。默认 social。托盘测试、真实接收程序与模拟 mDNS 对端回环通过，手机实测待验 | WORK_LOG.md 2026-12-15 |
 
 | Q50 | 迁移环境后完整本机编译与打包 | ✅ 2026-10-30：恢复锁定上游与依赖，MSVC 2026 构建 radio/netd/托盘，MinGW 构建 IPC awdld；生成 portable ZIP、headless ZIP 与单文件 EXE，两种布局 `--check` exit 0。radio 2/2、AWDL 5 个测试程序、托盘 3 项、分析器 10/10 通过；netd 6/7，IPC 测试 15 秒及独立 90 秒均超时，未解决。lwIP 使用 2.2.1，区别于历史文档中的 2.2.2；不是旧包逐字节重建。未启动无线或测试手机 | `evidence/compile-windows-2026-10-30.log`、`build/*-build*.log` |
 

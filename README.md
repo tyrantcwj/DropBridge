@@ -144,7 +144,9 @@ Windows 已收录驱动包时也可能保留当前驱动。[微软的 PnPUtil �
 <details>
 <summary><b>手机列表里看不到 DropBridge</b></summary>
 
-确认托盘状态为「运行中」、beacon 开着，再试「重新启动后端」。正常时 `awdld.log` 里有 `peers 1`。已知传完一次后可能连不上，重启后端可恢复（Q51）。
+确认托盘状态为「运行中」、蓝牙 beacon 开着，在 iPhone 上从照片打开「分享 → 隔空投送」。如果仍搜不到，先完成其他投送，再从托盘勾选「固定信道 149（发现兼容模式）」。等待后端再次就绪，然后重新打开手机的隔空投送面板。取消勾选即可恢复默认模式。
+
+「运行中」只说明后端已就绪。诊断信息中的 `peers` 是附近的 AWDL 节点数，不能证明手机已经看到了电脑。排查时同时看 `netd.log` 的 mDNS 公告、查询、转交与错误计数，以及 `receiver.log` 是否出现请求。mDNS 计数涵盖其他服务，不能单独证明收到了 AirDrop 请求。
 </details>
 
 <details>
@@ -186,7 +188,7 @@ iPhone ──AWDL──▶ RTL8821CU（MI_02 = WinUSB）
 
 `DropBridge.exe`（C# WinForms）负责按序拉起后端、看门狗、设置、通知和驱动安装。各组件为独立进程，避免 GPL-2.0（devourer）与 GPL-3.0（OWL）代码混合。
 
-固定配置为信道 149 / 20 MHz、Windows 担任同步主控、`social` 信道序列、TCP 合并开启，均由真机对比确定，背景见 [docs/FINAL_PLAN.md](docs/FINAL_PLAN.md) 和 [docs/STATUS.md](docs/STATUS.md)。
+默认使用信道 149 / 20 MHz、Windows 担任同步主控、`social` 信道序列并开启 TCP 合并。发现兼容模式固定在主信道并关闭 TCP 合并，供跨频段切换过慢时对照，使用效果取决于现场环境。背景见 [docs/FINAL_PLAN.md](docs/FINAL_PLAN.md) 和 [docs/STATUS.md](docs/STATUS.md)。
 
 ### 仓库结构
 

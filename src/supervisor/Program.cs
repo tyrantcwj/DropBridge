@@ -393,8 +393,21 @@ internal sealed class Supervisor
 
     private readonly int _channel;
     private readonly int _width;
-    public readonly string ChannelSequence;
-    public readonly bool TcpMerge;
+    public string ChannelSequence { get; private set; }
+    public bool TcpMerge { get; private set; }
+    private readonly bool _mergeDefault;
+    public bool FixedChannel { get { return ChannelSequence == "fixed"; } }
+    public int Channel { get { return _channel; } }
+
+    // Use the tested fixed / -j 0 combination when explicitly selected in
+    // the tray. Leave the independent command-line A/B options intact.
+    public void SetFixedChannel(bool enabled)
+    {
+        ChannelSequence = enabled ? "fixed" : "social";
+        TcpMerge = !enabled && _mergeDefault;
+        Prefs.SetFixedChannel(enabled);
+    }
+
     // Opt-in PC -> phone: netd then also listens on 127.0.0.1:8772.
     public static bool AllowSend;
     // Receive spatial streams advertised by awdld. The RTL8821CU is 1T1R, so 1
@@ -425,13 +438,12 @@ internal sealed class Supervisor
 
     public Supervisor(string root, string sessionStamp, bool prepareDirectories,
                       int channel = 149, int width = 20, string dataDirectory = null,
-                      string channelSequence = "social", bool tcpMerge = true)
+                      string channelSequence = null, bool tcpMerge = true)
     {
-        if (channelSequence != "social" && channelSequence != "fixed")
+        if (channelSequence != null && channelSequence != "social" && channelSequence != "fixed")
             throw new ArgumentException("chanseq must be social or fixed");
         _root = root;
-        ChannelSequence = channelSequence;
-        TcpMerge = tcpMerge;
+        _mergeDefault = tcpMerge;
         _channel = channel;
         _width = width;
         _backend = Path.Combine(root, "backend");
@@ -443,6 +455,9 @@ internal sealed class Supervisor
             : Path.GetFullPath(dataDirectory);
         _log = new LogSink(Path.Combine(_data, "logs", sessionStamp), prepareDirectories);
         Prefs = Settings.Load(_data);
+        bool useFixed = channelSequence == null && Prefs.FixedChannel;
+        ChannelSequence = channelSequence ?? (useFixed ? "fixed" : "social");
+        TcpMerge = tcpMerge && !useFixed;
         // Q65: the user may point the received files somewhere else; empty means
         // the portable default inside the package.
         _received = string.IsNullOrWhiteSpace(Prefs.ReceivedFolder)
@@ -1525,6 +1540,26 @@ internal sealed partial class TrayApp : ApplicationContext
         _stillCopyItem = new ToolStripMenuItem("为实况图生成单图副本", null,
             delegate { ToggleStillCopy(); }) { Checked = _prefs.StillCopy, ToolTipText = "收到实况照片（HEIC/实况 JPG + MOV）时，在同目录生成一份 -still.jpg 静图，Windows 上直接可看" };
         menu.Items.Add(_stillCopyItem);
+        var fixedItem = new ToolStripMenuItem("固定信道 " + _supervisor.Channel + "（发现兼容模式）")
+        {
+            Checked = _supervisor.FixedChannel,
+            ToolTipText = "手机搜不到电脑时可试用。停止跨频段切换并关闭 TCP 合并，切换时会重启后端。"
+        };
+        fixedItem.Click += delegate
+        {
+            if (_exiting || ChangeInProgress)
+            {
+                if (!_exiting) _icon.ShowBalloonTip(4000, _icon.Text, "后端正在启动，请稍后切换。", ToolTipIcon.Info);
+                return;
+            }
+            if (MessageBox.Show("切换信道模式会重启后端并中断正在进行的投送。是否继续？",
+                "DropBridge", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes || _exiting || ChangeInProgress) return;
+            _supervisor.SetFixedChannel(!_supervisor.FixedChannel);
+            fixedItem.Checked = _supervisor.FixedChannel;
+            RequestStart(false);
+        };
+        menu.Items.Add(fixedItem);
         menu.Items.Add(new ToolStripMenuItem("重新启动后端", null, delegate { StartBackends(); }));
         menu.Items.Add(new ToolStripMenuItem("重置链路", null, delegate
         {
@@ -2799,6 +2834,8 @@ internal sealed partial class TrayApp : ApplicationContext
         text.AppendLine("DropBridge diagnostics");
         text.AppendLine("version: " + GitHubUpdate.CurrentTag);
         text.AppendLine("last error: " + _supervisor.LastError);
+        text.AppendLine("channel: " + _supervisor.ChannelSequence + "  " + _supervisor.BandText +
+            "  tcp merge: " + _supervisor.TcpMerge);
         text.AppendLine("time: " + DateTime.Now.ToString("o"));
         text.AppendLine("exe: " + Application.ExecutablePath);
         text.AppendLine("root: " + _supervisor.Root);
@@ -2979,6 +3016,7 @@ internal sealed class Settings
     public bool Beacon { get; private set; }
     // Q64: write a plain still copy for Live Photos / HEIC files.
     public bool StillCopy { get; private set; }
+    public bool FixedChannel { get; private set; }
     public bool AutoCheckUpdates { get; private set; }
     public bool OpenReceivedFolder { get; private set; }
     // Q65: where received files land; empty means <data>\received.
@@ -3004,6 +3042,7 @@ internal sealed class Settings
         bool stillCopy = true;
         bool openReceivedFolder = true;
         bool autoCheckUpdates = true;
+        bool fixedChannel = false;
         string receivedFolder = "";
         try
         {
@@ -3037,6 +3076,11 @@ internal sealed class Settings
                         // An unusable path in a hand-edited file falls back to the default.
                         receivedFolder = CleanFolder(value) ?? "";
                     }
+                    else if (key.Equals("fixedChannel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool enabled;
+                        if (bool.TryParse(value, out enabled)) fixedChannel = enabled;
+                    }
                     else if (key.Equals("autoCheckUpdates", StringComparison.OrdinalIgnoreCase))
                     {
                         bool enabled;
@@ -3058,7 +3102,8 @@ internal sealed class Settings
         catch (Exception)
         {
         }
-        return new Settings(path, deviceName, beacon, stillCopy, receivedFolder, openReceivedFolder, autoCheckUpdates);
+        return new Settings(path, deviceName, beacon, stillCopy, receivedFolder, openReceivedFolder, autoCheckUpdates)
+            { FixedChannel = fixedChannel };
     }
 
     public void SetDeviceName(string name)
@@ -3082,6 +3127,12 @@ internal sealed class Settings
     public void SetReceivedFolder(string folder)
     {
         ReceivedFolder = folder ?? "";
+        Save();
+    }
+
+    public void SetFixedChannel(bool enabled)
+    {
+        FixedChannel = enabled;
         Save();
     }
 
@@ -3135,6 +3186,7 @@ internal sealed class Settings
                 text.AppendLine("beacon=" + (Beacon ? "true" : "false"));
                 text.AppendLine("stillCopy=" + (StillCopy ? "true" : "false"));
                 text.AppendLine("receivedFolder=" + ReceivedFolder);
+                text.AppendLine("fixedChannel=" + (FixedChannel ? "true" : "false"));
                 text.AppendLine("autoCheckUpdates=" + (AutoCheckUpdates ? "true" : "false"));
                 text.AppendLine("openReceivedFolder=" + (OpenReceivedFolder ? "true" : "false"));
                 File.WriteAllText(_path, text.ToString(), new UTF8Encoding(false));
@@ -3617,7 +3669,7 @@ internal static class Program
         int autostart = 0;
         int channel = 149;
         int width = 20;
-        string channelSequence = "social";
+        string channelSequence = null;
         bool tcpMerge = true;
         bool allowSend = false;
         int streams = 1;

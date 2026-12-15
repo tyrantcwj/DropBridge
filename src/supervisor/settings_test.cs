@@ -43,6 +43,19 @@ internal static class SettingsTest
             again.SetOpenReceivedFolder(false);
             Check(ref failures, !Settings.Load(root).OpenReceivedFolder, "openReceivedFolder=off persists");
 
+            var supervisor = new Supervisor(root, "offline", false, dataDirectory: root);
+            Check(ref failures, !supervisor.FixedChannel && supervisor.TcpMerge, "social default");
+            supervisor.SetFixedChannel(true);
+            var restored = new Supervisor(root, "offline", false, dataDirectory: root);
+            Check(ref failures, restored.FixedChannel && !restored.TcpMerge &&
+                restored.AwdldEnvironment()["AWDL_CHANSEQ"] == null &&
+                restored.AwdldArguments.Contains("-j 0"), "fixed channel persists with merge off");
+            var command = new Supervisor(root, "offline", false, dataDirectory: root, channelSequence: "social");
+            Check(ref failures, !command.FixedChannel && command.TcpMerge, "explicit CLI overrides tray");
+            restored.SetFixedChannel(false);
+            Check(ref failures, !restored.FixedChannel && restored.TcpMerge &&
+                !Settings.Load(root).FixedChannel, "restoring social and merge");
+
             // Q65: the received folder round-trips and bad paths are rejected.
             string custom = Path.Combine(root, "photos");
             again.SetReceivedFolder(custom);
