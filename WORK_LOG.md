@@ -1,5 +1,10 @@
 # 工作记录 / 下一位 Agent 交接
 
+## 2026-12-15：Q78 发布 v0.2.1 并验证在线更新
+
+- 按用户要求将 codex/driver-package 分支及 v0.2.1 标签推至 tyrantcwj/DropBridge 的 9090f21，main 未改。发布正式版 https://github.com/tyrantcwj/DropBridge/releases/tag/v0.2.1 ，GitHub latest 已指向该版本。附件为 DropBridge-portable.zip、SHA256SUMS.txt、VERSION.txt。ZIP 共 22,296,815 字节，SHA-256 为 7b4579ed6fe8bf8665a5b092e31f101d030218d4ba2dbe689914174b607c46c6。
+- 直接调用旧包 v0.2.0 程序的更新检查与下载函数，刚发布时首次查询为空，稍后检测到新版。长路径测试在 Python 子目录解压时出现 DirectoryNotFoundException。改用短路径后，真实下载、摘要校验、暂存解压、程序集版本及 --check 通过。建议使用较短的安装路径。验证记录在本地 build/release-v0.2.1/check-live.log。未执行真实替换重启、驱动切换或无线测试。
+
 ## 2026-12-15：Q77 驱动包已在库但 PnPUtil 返回 259
 
 - 用户提供的 14:48:59 安装日志显示 certutil 两次返回 0，PnPUtil 确认驱动包已存在并列出目标接口，返回 259。旧版直接退出 1，没有记录绑定后服务，尚不能确认该机实际使用何种驱动。保留原始日志，未将设备实例号写入仓库。
