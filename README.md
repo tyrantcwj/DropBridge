@@ -128,6 +128,14 @@ pnputil /scan-devices
 ### 常见问题
 
 <details>
+<summary><b>安装日志显示「设备上的驱动程序包是最新的」，退出码 259</b></summary>
+
+Windows 已收录驱动包时也可能保留当前驱动。[微软的 PnPUtil 返回值说明](https://learn.microsoft.com/windows-hardware/drivers/devtest/pnputil-return-values)列出了驱动优先级和无匹配设备两种情况。v0.2.1 起会检查在线设备，只有目标 MI_02 的服务为 WinUSB 且设备问题码为 0 才会报告就绪。
+
+只连接一张目标网卡，确认有其他方式上网。在托盘选「安装驱动（首次使用）」，若出现「指定 WinUSB 驱动」，核对设备为 `USB\VID_0BDA&PID_C820&MI_02` 后再决定是否切换。操作期间不要插拔。切换后这张 USB 网卡不能用来上网。恢复时可在设备管理器对该接口回退驱动或选回 Realtek 驱动。日志 `data\logs\driver-install.txt` 记录切换前后服务、INF 和问题码。也可运行随包只读脚本 `tools\Check-Binding.ps1`。
+</details>
+
+<details>
 <summary><b>安装驱动提示「文件的哈希值不在指定的目录文件中」</b></summary>
 
 原项目的 `v0.1.0-internal.1` 便携 ZIP 把 `setup\driver\airbridge-winusb.inf` 保存成了 CRLF 换行，和目录签名不匹配。换用修复包，或将本仓库 `packaging\driver\airbridge-winusb.inf` 按原样复制到旧包的 `setup\driver\` 后重试。用文件复制，避免编辑器另存时再次改换行。不要关驱动签名检查。

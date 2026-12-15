@@ -17,7 +17,13 @@ $sender = Join-Path $root 'src\supervisor\AirDropSend.cs'
 $pickup = Join-Path $root 'src\supervisor\IPhoneFilePickup.cs'
 $updates = Join-Path $root 'src\supervisor\GitHubUpdate.cs'
 $trayUpdates = Join-Path $root 'src\supervisor\TrayUpdates.cs'
-$sources = @($source, $sender, $pickup, $updates, $trayUpdates)
+$binding = Join-Path $root 'src\supervisor\DriverBinding.cs'
+$driverDir = Join-Path $root 'packaging\driver'
+& (Join-Path $PSScriptRoot 'Test-DriverPackage.ps1') -DriverDirectory $driverDir
+$driverResources = foreach ($name in 'airbridge-winusb.inf','airbridge-winusb.cat','dropbridge-driver.cer') {
+    "/resource:$(Join-Path $driverDir $name),$name"
+}
+$sources = @($binding, $source, $sender, $pickup, $updates, $trayUpdates)
 $references = @('/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Management.dll',
                 '/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll')
 $outDir = Join-Path $root 'build\supervisor\Release'
@@ -62,7 +68,7 @@ $wpfArgument = @("/r:$wpf\PresentationCore.dll", "/r:$wpf\WindowsBase.dll",
                  "/r:$framework\System.Xaml.dll")
 
 & $csc /nologo /target:winexe /optimize+ "/out:$out" "/win32manifest:$manifest" @iconArgument @resourceArgument @wpfArgument `
-    @references @sources
+    @references @driverResources @sources
 if ($LASTEXITCODE -ne 0) { throw "csc failed with $LASTEXITCODE" }
 
 Write-Host ("supervisor: {0} ({1:N0} KB)" -f $out, ((Get-Item $out).Length / 1KB))
@@ -89,7 +95,7 @@ if ($Test) {
 
     $testExe = Join-Path $outDir 'channel_sequence_test.exe'
     & $csc /nologo /target:exe /main:ChannelSequenceTest "/out:$testExe" @wpfArgument `
-        @references @sources `
+        @references @driverResources @sources `
         (Join-Path $root 'src\supervisor\channel_sequence_test.cs')
     if ($LASTEXITCODE -ne 0) { throw "test compile failed: $LASTEXITCODE" }
     & $testExe
@@ -97,7 +103,7 @@ if ($Test) {
 
     $trayTest = Join-Path $outDir 'tray_icon_test.exe'
     & $csc /nologo /target:exe /main:TrayIconTest "/out:$trayTest" @resourceArgument @wpfArgument `
-        @references @sources `
+        @references @driverResources @sources `
         (Join-Path $root 'src\supervisor\tray_icon_test.cs')
     if ($LASTEXITCODE -ne 0) { throw "tray icon test compile failed: $LASTEXITCODE" }
     & $trayTest
@@ -105,17 +111,24 @@ if ($Test) {
 
     $settingsTest = Join-Path $outDir 'settings_test.exe'
     & $csc /nologo /target:exe /main:SettingsTest "/out:$settingsTest" @wpfArgument `
-        @references @sources `
+        @references @driverResources @sources `
         (Join-Path $root 'src\supervisor\settings_test.cs')
     if ($LASTEXITCODE -ne 0) { throw "settings test compile failed: $LASTEXITCODE" }
     & $settingsTest
     if ($LASTEXITCODE -ne 0) { throw "settings test failed: $LASTEXITCODE" }
 
     $updateTest = Join-Path $outDir 'update_test.exe'
-    & $csc /nologo /target:exe /main:UpdateTest "/out:$updateTest" @wpfArgument @references @sources `
+    & $csc /nologo /target:exe /main:UpdateTest "/out:$updateTest" @wpfArgument @references @driverResources @sources `
         (Join-Path $root 'src\supervisor\update_test.cs')
     if ($LASTEXITCODE -ne 0) { throw "update test compile failed: $LASTEXITCODE" }
     & $updateTest
     if ($LASTEXITCODE -ne 0) { throw "update test failed: $LASTEXITCODE" }
+
+    $driverTest = Join-Path $outDir 'driver_binding_test.exe'
+    & $csc /nologo /target:exe /main:DriverBindingTest "/out:$driverTest" @wpfArgument @references @driverResources @sources `
+        (Join-Path $root 'src\supervisor\driver_binding_test.cs')
+    if ($LASTEXITCODE -ne 0) { throw "driver test compile failed: $LASTEXITCODE" }
+    & $driverTest $driverDir
+    if ($LASTEXITCODE -ne 0) { throw "driver test failed: $LASTEXITCODE" }
 }
 

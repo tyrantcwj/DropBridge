@@ -1,6 +1,6 @@
 # Read-only check of how the target adapter's Wi-Fi interface (MI_02) is bound.
 # Writes nothing. Exit codes: 0 = bound to WinUSB, 1 = still vendor/other driver,
-# 2 = target interface not present.
+# 2 = target interface not present, 3 = ambiguous.
 [CmdletBinding()]
 param()
 
@@ -11,8 +11,13 @@ function Get-DeviceProperty {
     return (Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName $Key -ErrorAction SilentlyContinue).Data
 }
 
-$mi02 = @(Get-PnpDevice -PresentOnly |
-    Where-Object { $_.InstanceId -like 'USB\VID_0BDA&PID_C820&MI_02*' }) | Select-Object -First 1
+$targets = @(Get-PnpDevice -PresentOnly |
+    Where-Object { $_.InstanceId -like 'USB\VID_0BDA&PID_C820&MI_02\*' })
+if ($targets.Count -gt 1) {
+    Write-Output 'AMBIGUOUS: multiple MI_02 adapters, leave only the intended one connected.'
+    exit 3
+}
+$mi02 = $targets[0]
 
 if (-not $mi02) {
     Write-Output 'MISSING: no USB\VID_0BDA&PID_C820&MI_02 device is present.'
@@ -26,7 +31,7 @@ $version = Get-DeviceProperty -InstanceId $mi02.InstanceId -Key 'DEVPKEY_Device_
 $provider = Get-DeviceProperty -InstanceId $mi02.InstanceId -Key 'DEVPKEY_Device_DriverProvider'
 $problem = Get-DeviceProperty -InstanceId $mi02.InstanceId -Key 'DEVPKEY_Device_ProblemCode'
 
-$isWinUsb = ($service -match '^(WinUSB|libusbK|libusb0)$') -or ($inf -match 'winusb')
+$isWinUsb = ($service -eq 'WinUSB') -and ($null -ne $problem) -and ($problem -eq 0)
 $bt = @(Get-PnpDevice -PresentOnly |
     Where-Object { $_.InstanceId -like 'USB\VID_0BDA&PID_C820&MI_00*' }) | Select-Object -First 1
 
@@ -62,6 +67,6 @@ if ($isWinUsb) {
     exit 0
 }
 
-Write-Output 'RESULT: MI_02 is still bound to a non-WinUSB driver.'
+Write-Output 'RESULT: MI_02 is not on WinUSB or has a device problem. Check the service and problem code above.'
 Write-Output 'Follow docs/BINDING_RUNBOOK.md to bind MI_02, then re-run this check.'
 exit 1

@@ -1,5 +1,11 @@
 # 工作记录 / 下一位 Agent 交接
 
+## 2026-12-15：Q77 驱动包已在库但 PnPUtil 返回 259
+
+- 用户提供的 14:48:59 安装日志显示 certutil 两次返回 0，PnPUtil 确认驱动包已存在并列出目标接口，返回 259。旧版直接退出 1，没有记录绑定后服务，尚不能确认该机实际使用何种驱动。保留原始日志，未将设备实例号写入仓库。
+- v0.2.1 仅识别在线、硬件 ID 和实例前缀同时匹配的唯一 MI_02。提权前后核对实例。驱动文件需与编译时验证并嵌入的 INF、CAT、CER 一致。安装后记录服务、INF、问题码，区分 259、需要重启、未就绪和真正错误。若 Windows 保留其他驱动，单独说明用途、联网影响与恢复方式，用户明确同意后复查对象，再调用 Windows 的 UpdateDriverForPlugAndPlayDevicesW。静默模式不执行显式选择。随包增加只读检查脚本。
+- Windows 本机 Build-Supervisor.ps1 -Test 通过，含驱动状态判断、目标限制、异常文件、设置、DPI 和升级回滚。构建日志在 build/driver-259-build.log。tools/check_project.py 通过。本机只读检查脚本返回 2，托盘的查询函数返回 3，均表示没有目标网卡。安装和恢复仍需设备验证，未改驱动、证书、网络或防火墙，未发射无线帧。
+
 ## 2026-12-15：Q76 便携版 GitHub 更新
 
 - 本分支首个支持更新的版本为 v0.2.0。启动 30 秒后及每 24 小时查询 tyrantcwj/DropBridge 的 GitHub Releases，托盘可关闭或手动检查。只接受高于本机的正式版 vX.Y.Z 和名为 DropBridge-portable.zip 的附件。用户确认后才下载并重启。标签与打包流程见 docs/RELEASE_CHECKLIST.md。

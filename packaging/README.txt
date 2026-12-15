@@ -20,6 +20,10 @@ DropBridge —— Windows 隔空投送（托盘常驻）
      换成 WinUSB 驱动。每台电脑只需要做一次，安装过程记在
      data\logs\driver-install.txt。
      ★ 只处理 MI_02。MI_00（蓝牙）不碰。
+     ★ 看到「指定 WinUSB 驱动」说明 Windows 仍保留其他驱动。确认只插着一张目标网卡，
+       上网不依赖它，核对 0BDA:C820 的 MI_02 后再点「是」。切换时不要插拔。
+       要恢复上网，可在设备管理器对该接口回退驱动或手动选回原 Realtek 驱动。
+       随包 tools\Check-Binding.ps1 可只读检查当前服务与问题码。
      ★ 自动安装失败时，可以改用手动方式：双击 setup\Bind-WinUSB.cmd，
        按 setup\README.txt 的说明用 Zadig 绑定。
   4. 托盘出现图标后，网卡初始化约需 40–90 秒，完成后托盘会提示就绪。

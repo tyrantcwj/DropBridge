@@ -1082,13 +1082,8 @@ internal sealed class Supervisor
     }
 }
 
-internal static class RadioBinding
+internal static partial class RadioBinding
 {
-    // One interface only: the Wi-Fi half of the RTL8821CU. MI_00 (Bluetooth) and
-    // the composite parent are never named here. WQL treats a backslash as an
-    // escape, so the runtime string needs doubled backslashes.
-    private const string Pattern = "USB\\\\VID_0BDA&PID_C820&MI_02";
-
     internal static bool IsAdmin()
     {
         try
@@ -1101,32 +1096,6 @@ internal static class RadioBinding
         {
             return false;
         }
-    }
-
-    /// <summary>Service of the MI_02 interface, "" when present without one, null when absent.</summary>
-    internal static string Service()
-    {
-        try
-        {
-            using (var searcher = new ManagementObjectSearcher(
-                       "SELECT DeviceID, Service FROM Win32_PnPEntity WHERE DeviceID LIKE '" + Pattern + "%'"))
-            {
-                foreach (ManagementObject item in searcher.Get())
-                {
-                    string service = item["Service"] as string;
-                    return service ?? string.Empty;
-                }
-            }
-        }
-        catch
-        {
-        }
-        return null;
-    }
-
-    internal static bool Bound(string service)
-    {
-        return string.Equals(service, "WinUSB", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static string DriverDirectory(string root)
@@ -1148,19 +1117,18 @@ internal static class RadioBinding
     /// Bind MI_02 to WinUSB, elevating once if needed. Idempotent: when the
     /// interface is already on WinUSB this returns 0 without touching anything.
     /// </summary>
-    internal static int Install(string root, bool quiet, string logPath)
+    internal static int Install(string root, bool quiet, string logPath, string expectedId)
     {
-        string service = Service();
-        if (service == null)
+        Device device;
+        int query = Inspect(logPath, out device);
+        if (query != 0) return query;
+        if (expectedId != null && !String.Equals(device.Id, expectedId, StringComparison.OrdinalIgnoreCase))
         {
-            Log(logPath, "install: MI_02 not present; plug the card in first");
-            return 3;
+            Log(logPath, "install: adapter changed since confirmation; stopped");
+            return QueryFailed;
         }
-        if (Bound(service))
-        {
-            Log(logPath, "install: already bound to WinUSB; nothing to do");
-            return 0;
-        }
+        if (device.Problem == 14) return Restart;
+        if (device.IsWinUsb) return device.Ready ? 0 : Unhealthy;
         if (!IsAdmin())
         {
             try
@@ -1172,6 +1140,7 @@ internal static class RadioBinding
                     // QuoteArgument, not "\"" + root + "\"": a drive root (E:\)
                     // would turn the closing quote into \" and lose the path.
                     Arguments = "--install-driver" + (quiet ? " --quiet" : string.Empty) +
+                                " --expected-id " + Supervisor.QuoteArgument(device.Id) +
                                 " --root " + Supervisor.QuoteArgument(root) +
                                 " --log " + Supervisor.QuoteArgument(logPath),
                 };
@@ -1195,25 +1164,7 @@ internal static class RadioBinding
             Log(logPath, "install: driver package missing under " + root);
             return 1;
         }
-        string inf = Path.Combine(directory, "airbridge-winusb.inf");
-        string cer = Path.Combine(directory, "dropbridge-driver.cer");
-        if (!File.Exists(cer))
-        {
-            Log(logPath, "install: certificate missing next to the INF");
-            return 1;
-        }
-
-        int code = Run("certutil.exe", "-addstore -f Root \"" + cer + "\"", logPath);
-        if (code != 0) return 1;
-        code = Run("certutil.exe", "-addstore -f TrustedPublisher \"" + cer + "\"", logPath);
-        if (code != 0) return 1;
-        code = Run("pnputil.exe", "/add-driver \"" + inf + "\" /install", logPath);
-        if (code != 0) return 1;
-
-        service = Service();
-        bool bound = Bound(service);
-        Log(logPath, "install: after pnputil, MI_02 service=" + (service ?? "<absent>"));
-        return bound ? 0 : 1;
+        return InstallVerified(directory, logPath, quiet, device);
     }
 
     private static int Run(string exe, string arguments, string logPath)
@@ -2446,31 +2397,53 @@ internal sealed partial class TrayApp : ApplicationContext
         {
             timer.Stop();
             timer.Dispose();
-            string service = RadioBinding.Service();
-            if (service == null)
+            RadioBinding.Device device;
+            int query = RadioBinding.Inspect(DriverLog, out device);
+            if (query != 0)
             {
-                _icon.ShowBalloonTip(6000, _icon.Text,
-                    "没找到 RTL8821CU 网卡：请直插机箱后面板的 USB 口。", ToolTipIcon.Warning);
+                _icon.ShowBalloonTip(6000, _icon.Text, DriverMessage(query), ToolTipIcon.Warning);
                 return;
             }
-            if (RadioBinding.Bound(service)) return;
-
-            DialogResult answer = MessageBox.Show(
-                "首次使用需要一次性安装驱动（把网卡的 Wi-Fi 接口绑定到 WinUSB）。\n\n" +
-                "点「是」后 Windows 会弹出一次管理员确认，安装完成后会自动继续。\n" +
-                "如果不想现在做，可以从托盘菜单选「安装驱动（首次使用）」。",
-                "DropBridge 首次使用", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-            if (answer == DialogResult.Yes) InstallDriver();
+            if (!device.Ready) InstallDriver();
         };
         timer.Start();
     }
 
+    private static string DriverMessage(int code)
+    {
+        switch (code)
+        {
+            case RadioBinding.Missing: return "未找到 RTL8821CU 的 MI_02 接口。请直插网卡后重试。";
+            case RadioBinding.Multiple: return "检测到多张同型号网卡，请只保留要切换的那一张。";
+            case RadioBinding.NeedsChoice: return "驱动包已添加，但 MI_02 仍未使用 WinUSB。请检查设备管理器中的驱动。";
+            case RadioBinding.Restart: return "Windows 要求重启电脑才能完成驱动切换。请保存工作后重启。";
+            case RadioBinding.Unhealthy: return "MI_02 已使用 WinUSB，但设备报告异常。请检查日志中的 problem 编号。";
+            case RadioBinding.InvalidPackage: return "驱动文件缺失或不匹配。请重新解压完整的同版本压缩包。";
+            case RadioBinding.QueryFailed: return "无法确认同一张网卡的状态。请确认网卡连接后重试。";
+            default: return "安装未完成。请查看日志中最后的错误码。";
+        }
+    }
+
     private void InstallDriver()
     {
+        RadioBinding.Device device;
+        int query = RadioBinding.Inspect(DriverLog, out device);
+        if (query != 0 || device.Problem == 14 || (device.IsWinUsb && !device.Ready))
+        {
+            int status = query != 0 ? query : device.Problem == 14 ? RadioBinding.Restart : RadioBinding.Unhealthy;
+            MessageBox.Show(DriverMessage(status) + "\n" + DriverLog, "DropBridge");
+            return;
+        }
+        if (!device.Ready && MessageBox.Show(
+            "是否安装 DropBridge 驱动并把 RTL8821CU 的 MI_02 切换到 WinUSB？\n" +
+            device.Id + "\n\n将导入随包驱动证书。这张 USB 网卡将不能用于上网，蓝牙不变。" +
+            "恢复时可在设备管理器中回退或选回原 Realtek 驱动。\n请确认当前上网不依赖这张网卡。",
+            "DropBridge · 安装驱动", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         Cursor.Current = Cursors.WaitCursor;
         try
         {
-            int code = RadioBinding.Install(_supervisor.Root, false, DriverLog);
+            int code = RadioBinding.Install(_supervisor.Root, false, DriverLog, device.Id);
             if (code == 0)
             {
                 _icon.ShowBalloonTip(5000, _icon.Text, "驱动已就绪，正在重新启动后端…", ToolTipIcon.Info);
@@ -2481,15 +2454,10 @@ internal sealed partial class TrayApp : ApplicationContext
                 MessageBox.Show("需要管理员权限才能安装驱动。\n可以右键 DropBridge.exe → 以管理员身份运行。",
                     "DropBridge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            else if (code == 3)
+            else if (code != RadioBinding.Cancelled)
             {
-                MessageBox.Show("没找到 RTL8821CU 网卡。\n请直插机箱后面板的 USB 口后重试。",
+                MessageBox.Show(DriverMessage(code) + "\n" + DriverLog,
                     "DropBridge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            else
-            {
-                MessageBox.Show("驱动安装没有完成，详见：\n" + DriverLog,
-                    "DropBridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
         finally
@@ -3679,9 +3647,11 @@ internal static class Program
                         bool quiet = false;
                         string installRoot = null;
                         string installLog = null;
+                        string expectedId = null;
                         for (int extra = index + 1; extra < args.Length; extra++)
                         {
                             if (args[extra] == "--quiet") quiet = true;
+                            else if (args[extra] == "--expected-id" && extra + 1 < args.Length) expectedId = args[++extra];
                             else if (args[extra] == "--root" && extra + 1 < args.Length) installRoot = args[++extra];
                             else if (args[extra] == "--log" && extra + 1 < args.Length) installLog = args[++extra];
                         }
@@ -3691,7 +3661,7 @@ internal static class Program
                         string log = string.IsNullOrEmpty(installLog)
                             ? Path.Combine(resolved, "data", "logs", "driver-install.txt")
                             : installLog;
-                        return RadioBinding.Install(resolved, quiet, log);
+                        return RadioBinding.Install(resolved, quiet, log, expectedId);
                     }
                 case "--autostart-on":
                     autostart = 1;
